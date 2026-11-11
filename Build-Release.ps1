@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$version = '4.0.0-alpha.41'
+$version = '4.0.0-alpha.43'
 $executableName = "WB-Toolbox-v$version.exe"
 $releaseRoot = Join-Path (Split-Path -Parent $root) 'release'
 $releaseDirectory = Join-Path $releaseRoot "WB-Toolbox-v$version"

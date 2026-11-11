@@ -61,23 +61,26 @@ namespace WBToolbox.Native.Tests
         {
             PricingResult light = PricingEngine.Calculate(0.3m, 0m, 0.22m, 0.25m);
             PricingResult heavy = PricingEngine.Calculate(0.3001m, 0m, 0.22m, 0.25m);
-            AssertClose(light.LogisticsFee, 22.4m, "light logistics");
-            AssertClose(heavy.LogisticsFee, 23.9043m, "heavy logistics");
+            AssertClose(light.LogisticsFee, 19.4m, "light logistics");
+            AssertClose(heavy.LogisticsFee, 20.9043m, "heavy logistics");
+            AssertClose(PricingEngine.Calculate(0.1m, 0m, 0.22m, 0.25m).LogisticsFee, 7.8m, "0.1 kg freight");
+            AssertClose(PricingEngine.Calculate(1.2m, 0m, 0.22m, 0.25m).LogisticsFee, 59.6m, "1.2 kg freight");
+            AssertClose(PricingEngine.Calculate(1.8m, 0m, 0.22m, 0.25m).LogisticsFee, 85.4m, "1.8 kg freight");
         }
 
         private static void TestPricingFormula()
         {
             PricingResult result = PricingEngine.Calculate(0.5m, 30m, 0.22m, 0.30m);
-            AssertClose(result.LogisticsFee, 32.5m, "pricing logistics");
-            AssertClose(result.SalePrice, 134.408602150537634m, "pricing sale price");
-            AssertClose(result.ProfitAmount, 40.322580645161290m, "pricing profit");
+            AssertClose(result.LogisticsFee, 29.5m, "pricing logistics");
+            AssertClose(result.SalePrice, 59.5m / 0.465m, "pricing sale price");
+            AssertClose(result.ProfitAmount, 0.30m * 59.5m / 0.465m, "pricing profit");
         }
 
         private static void TestCustomCommissionRate()
         {
             PricingResult result = PricingEngine.Calculate(0.5m, 30m, 0.15m, 0.30m);
-            AssertClose(result.SalePrice, 116.822429906542056m, "custom commission sale price");
-            AssertClose(result.CommissionFee, 17.523364485981308m, "custom commission fee");
+            AssertClose(result.SalePrice, 59.5m / 0.535m, "custom commission sale price");
+            AssertClose(result.CommissionFee, 0.15m * 59.5m / 0.535m, "custom commission fee");
         }
 
         private static void TestInvalidProfitRate()
@@ -111,7 +114,7 @@ namespace WBToolbox.Native.Tests
 
         private static void TestCommissionCatalog()
         {
-            if (CommissionCatalog.Options.Count != 7435)
+            if (CommissionCatalog.Options.Count != 7440)
             {
                 Fail("commission catalog row count: " + CommissionCatalog.Options.Count);
                 return;
@@ -127,9 +130,20 @@ namespace WBToolbox.Native.Tests
                 return;
             }
             IList<CommissionCategoryOption> cleaner = CommissionCatalog.Search("玻璃清洁剂", 10, out total);
-            if (cleaner.Count != 2 || cleaner[0].CommissionPercent == cleaner[1].CommissionPercent)
+            CommissionCategoryOption automotiveCleaner = null;
+            CommissionCategoryOption householdCleaner = null;
+            foreach (CommissionCategoryOption option in cleaner)
             {
-                Fail("commission catalog duplicate product disambiguation");
+                if (option.Product == "玻璃清洁剂" &&
+                    option.Category == "汽车化学品及美容用品") automotiveCleaner = option;
+                if (option.Product == "家用玻璃清洁剂" &&
+                    option.Category == "家居清洁用品") householdCleaner = option;
+            }
+            if (total != 2 || automotiveCleaner == null || householdCleaner == null ||
+                automotiveCleaner.CommissionPercent != 20m ||
+                householdCleaner.CommissionPercent != 23m)
+            {
+                Fail("commission catalog 2026-11-07 cleaner mappings");
                 return;
             }
             Console.WriteLine("PASS: commission catalog search and rates");

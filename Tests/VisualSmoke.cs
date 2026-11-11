@@ -638,7 +638,7 @@ namespace WBToolbox.Native.Tests
             Wait(window.Dispatcher, 160);
             if (categoryResults.Items.Count != 2)
             {
-                throw new InvalidOperationException("同名商品没有显示两个可区分类目");
+                throw new InvalidOperationException("玻璃清洁剂相关商品没有显示两个可区分条目");
             }
             categorySearch.Text = "门";
             Wait(window.Dispatcher, 160);

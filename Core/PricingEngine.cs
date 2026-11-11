@@ -60,8 +60,8 @@ namespace WBToolbox.Native.Core
 
             bool lightParcel = weight <= 0.3m;
             decimal logisticsFee = lightParcel
-                ? 58m * weight + 2m + 3m
-                : 43m * weight + 8m + 3m;
+                ? 58m * weight + 2m
+                : 43m * weight + 8m;
             decimal denominator = 1m - commissionRate - profitRate - WithdrawalRate;
             decimal salePrice = (purchasePrice + logisticsFee) / denominator;
 
@@ -76,7 +76,7 @@ namespace WBToolbox.Native.Core
                 CommissionRate = commissionRate,
                 ProfitRate = profitRate,
                 Segment = lightParcel ? "≤ 0.3 kg" : "> 0.3 kg",
-                FreightFormula = lightParcel ? "58 × 重量 + 2 + 3" : "43 × 重量 + 8 + 3"
+                FreightFormula = lightParcel ? "58 × 重量 + 2" : "43 × 重量 + 8"
             };
         }
     }
