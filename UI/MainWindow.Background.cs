@@ -286,7 +286,7 @@ namespace WBToolbox.Native.UI
             if (settings.BackgroundMode == AppSettings.BackgroundCustomVideo)
                 return "正在使用本地视频背景 · 静音循环 · 已保存显示区域。";
             return settings.DarkTheme
-                ? "默认纯色背景 · 深色模式为黑色。"
+                ? "默认纯色背景 · 深色模式为深蓝灰。"
                 : "默认纯色背景 · 浅色模式为白色。";
         }
 

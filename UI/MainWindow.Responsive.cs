@@ -8,23 +8,17 @@ namespace WBToolbox.Native.UI
 {
     internal sealed partial class MainWindow
     {
-        private const double DesignWidth = 398;
-        private const double CurrencyDesignHeight = 608;
-        private const double PricingDesignHeight = 680;
-        private const double PreferredCurrencyWindowHeight = 610;
+        private const double PreferredCurrencyWindowHeight = 648;
         private const double PreferredTranslationWindowHeight = 610;
-        private const double PreferredPricingWindowHeight = 682;
+        private const double PreferredPricingWindowHeight = 708;
         private const int WindowEnterSizeMove = 0x0231;
         private const int WindowExitSizeMove = 0x0232;
 
         private HwndSource mainWindowSource;
         private bool responsiveUpdatePending;
-        private bool responsiveStateInitialized;
-        private bool compactLayoutActive;
         private bool interactiveResize;
         private Size resizeStart;
         private bool userSized;
-        private double appliedDesignHeight;
 
         private void HandleSourceInitialized(object sender, EventArgs args)
         {
@@ -83,57 +77,9 @@ namespace WBToolbox.Native.UI
 
         private void UpdateResponsiveLayout()
         {
-            if (scene == null || shellFrame == null || compactSceneScale == null)
-            {
-                return;
-            }
-
-            double availableWidth = shellFrame.ActualWidth > 1
-                ? Math.Max(1, shellFrame.ActualWidth - shellFrame.BorderThickness.Left - shellFrame.BorderThickness.Right)
-                : Math.Max(1, ActualWidth - 2);
-            double availableHeight = shellFrame.ActualHeight > 1
-                ? Math.Max(1, shellFrame.ActualHeight - shellFrame.BorderThickness.Top - shellFrame.BorderThickness.Bottom)
-                : Math.Max(1, ActualHeight - 2);
-            bool translating = activeMode == "translation";
-            double designHeight = activeMode == "pricing" ? PricingDesignHeight : CurrencyDesignHeight;
-            bool compact = !translating && (availableWidth < DesignWidth - 0.5 || availableHeight < designHeight - 0.5);
-            brandCopy.Visibility = translating && availableWidth < 355 ? Visibility.Collapsed : Visibility.Visible;
-            double scale = compact
-                ? Math.Max(0.5, Math.Min(availableWidth / DesignWidth, availableHeight / designHeight))
-                : 1;
-
-            if (compact)
-            {
-                // Preserve the non-limiting axis so short, wide windows never
-                // collapse into a narrow scene surrounded by empty side bands.
-                scene.Width = availableWidth / scale;
-                scene.Height = availableHeight / scale;
-                scene.HorizontalAlignment = HorizontalAlignment.Center;
-                scene.VerticalAlignment = VerticalAlignment.Center;
-            }
-            else if (!responsiveStateInitialized || compactLayoutActive ||
-                Math.Abs(appliedDesignHeight - designHeight) > 0.1)
-            {
-                scene.ClearValue(FrameworkElement.WidthProperty);
-                scene.ClearValue(FrameworkElement.HeightProperty);
-                scene.HorizontalAlignment = HorizontalAlignment.Stretch;
-                scene.VerticalAlignment = VerticalAlignment.Stretch;
-            }
-
-            compactLayoutActive = compact;
-            appliedDesignHeight = designHeight;
-            responsiveStateInitialized = true;
-
-            ApplyScale(compactSceneScale, scale);
-            currentPopupScale = scale;
-            if (modePopup != null && modePopup.IsOpen)
-            {
-                ApplyScale(modePopupScale, scale);
-            }
-            if (appearancePopup != null && appearancePopup.IsOpen)
-            {
-                ApplyScale(appearancePopupScale, scale);
-            }
+            // Keep text at native DPI. Star rows reflow, then the page scrolls.
+            if (brandCopy != null)
+                brandCopy.Visibility = ActualWidth < 368 ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void BeginInteractiveResize()
@@ -251,16 +197,6 @@ namespace WBToolbox.Native.UI
             {
                 backgroundCache.RenderAtScale = scale;
             }
-        }
-
-        private static void ApplyScale(ScaleTransform transform, double scale)
-        {
-            if (transform == null || Math.Abs(transform.ScaleX - scale) < 0.001)
-            {
-                return;
-            }
-            transform.ScaleX = scale;
-            transform.ScaleY = scale;
         }
     }
 }

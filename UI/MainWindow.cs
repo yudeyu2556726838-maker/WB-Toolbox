@@ -38,11 +38,7 @@ namespace WBToolbox.Native.UI
         private Button customVideoBackgroundButton;
         private Popup modePopup;
         private Popup appearancePopup;
-        private ScaleTransform modePopupScale;
-        private ScaleTransform appearancePopupScale;
-        private double currentPopupScale = 1;
         private Grid scene;
-        private ScaleTransform compactSceneScale;
         private Image backgroundImage;
         private VideoBackgroundPresenter backgroundVideo;
         private Border backgroundTint;
@@ -81,7 +77,7 @@ namespace WBToolbox.Native.UI
 
             Title = "WB Toolbox";
             Width = 400;
-            Height = Math.Min(610, Math.Max(420, SystemParameters.WorkArea.Height - 24));
+            Height = Math.Min(PreferredCurrencyWindowHeight, Math.Max(420, SystemParameters.WorkArea.Height - 24));
             MinWidth = 300;
             MinHeight = 420;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -177,7 +173,7 @@ namespace WBToolbox.Native.UI
             Grid.SetRow(contentHost, 1);
             root.Children.Add(contentHost);
 
-            footerStatus = UiFactory.MutedText("仅供参考 · MOEX 行情 · CBR 备用", 10.5);
+            footerStatus = UiFactory.MutedText("仅供参考 · MOEX 行情 · CBR 备用", 12);
             footerStatus.VerticalAlignment = VerticalAlignment.Center;
             footerStatus.TextTrimming = TextTrimming.CharacterEllipsis;
             footerStatus.Margin = new Thickness(22, 0, 22, 3);
@@ -186,8 +182,6 @@ namespace WBToolbox.Native.UI
             root.Children.Add(footerStatus);
 
             scene.Children.Add(root);
-            compactSceneScale = new ScaleTransform(1, 1);
-            scene.LayoutTransform = compactSceneScale;
             // Border clips only to a rectangle. Clip the unscaled host so the
             // background cannot paint over the arcs, even in compact mode.
             Grid innerFrame = new Grid();
@@ -277,10 +271,10 @@ namespace WBToolbox.Native.UI
 
             brandCopy = new StackPanel();
             brandCopy.VerticalAlignment = VerticalAlignment.Center;
-            TextBlock title = UiFactory.Text("WB Toolbox", 16.5, FontWeights.Bold);
+            TextBlock title = UiFactory.Text("WB Toolbox", 17, FontWeights.Bold);
             title.TextTrimming = TextTrimming.CharacterEllipsis;
             brandCopy.Children.Add(title);
-            brandSubtitle = UiFactory.MutedText("CNY / RUB / USD / JPY", 9.5);
+            brandSubtitle = UiFactory.MutedText("CNY / RUB / USD / JPY", 11);
             brandSubtitle.TextTrimming = TextTrimming.CharacterEllipsis;
             brandCopy.Children.Add(brandSubtitle);
             brand.Children.Add(brandCopy);
@@ -327,7 +321,7 @@ namespace WBToolbox.Native.UI
             surface.Padding = new Thickness(7);
             surface.CornerRadius = new CornerRadius(16);
             surface.BorderThickness = new Thickness(1);
-            surface.SetResourceReference(Border.BackgroundProperty, UiFactory.SurfaceRaisedBrush);
+            surface.SetResourceReference(Border.BackgroundProperty, UiFactory.PopupBrush);
             surface.SetResourceReference(Border.BorderBrushProperty, UiFactory.BorderBrush);
             surface.Effect = new System.Windows.Media.Effects.DropShadowEffect
             {
@@ -337,8 +331,6 @@ namespace WBToolbox.Native.UI
                 Color = Color.FromRgb(23, 55, 114)
             };
             surface.Child = menu;
-            modePopupScale = new ScaleTransform(1, 1);
-            surface.LayoutTransform = modePopupScale;
 
             modePopup = new Popup();
             modePopup.PlacementTarget = modeToggleButton;
@@ -350,7 +342,6 @@ namespace WBToolbox.Native.UI
             modePopup.Child = surface;
             modePopup.Opened += delegate
             {
-                ApplyScale(modePopupScale, currentPopupScale);
                 Motion.FadeSlideIn(surface);
             };
         }
@@ -366,13 +357,13 @@ namespace WBToolbox.Native.UI
             mark.Height = 25;
             mark.CornerRadius = new CornerRadius(8);
             mark.SetResourceReference(Border.BackgroundProperty, UiFactory.AccentSoftBrush);
-            TextBlock icon = UiFactory.Text(glyph, 11, FontWeights.Bold);
+            TextBlock icon = UiFactory.Text(glyph, 13, FontWeights.Bold);
             icon.HorizontalAlignment = HorizontalAlignment.Center;
             icon.VerticalAlignment = VerticalAlignment.Center;
             mark.Child = icon;
             content.Children.Add(mark);
 
-            TextBlock label = UiFactory.Text(caption, 11.5, FontWeights.Bold);
+            TextBlock label = UiFactory.Text(caption, 14, FontWeights.Bold);
             label.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(label, 1);
             content.Children.Add(label);
@@ -398,7 +389,7 @@ namespace WBToolbox.Native.UI
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             StackPanel headingText = new StackPanel();
-            headingText.Children.Add(UiFactory.MutedText("个性化", 9));
+            headingText.Children.Add(UiFactory.MutedText("个性化", 12));
             headingText.Children.Add(UiFactory.Text("主题与背景", 14, FontWeights.Bold));
             heading.Children.Add(headingText);
             Button close = UiFactory.VectorIconButton(AppIcon.Close, "关闭外观设置");
@@ -420,8 +411,8 @@ namespace WBToolbox.Native.UI
             themeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             themeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             StackPanel themeCopy = new StackPanel();
-            themeCopy.Children.Add(UiFactory.Text("界面主题", 10, FontWeights.Bold));
-            themeCopy.Children.Add(UiFactory.MutedText("浅色 / 深色", 8));
+            themeCopy.Children.Add(UiFactory.Text("界面主题", 14, FontWeights.Bold));
+            themeCopy.Children.Add(UiFactory.MutedText("浅色 / 深色", 12));
             themeGrid.Children.Add(themeCopy);
             themeButton = UiFactory.Button(settings.DarkTheme ? "☀ 日间" : "☾ 夜间", false);
             themeButton.MinHeight = 29;
@@ -432,7 +423,7 @@ namespace WBToolbox.Native.UI
             themeRow.Child = themeGrid;
             body.Children.Add(themeRow);
 
-            TextBlock backgroundLabel = UiFactory.MutedText("背景皮肤", 9);
+            TextBlock backgroundLabel = UiFactory.MutedText("背景皮肤", 13);
             backgroundLabel.Margin = new Thickness(1, 0, 0, 5);
             body.Children.Add(backgroundLabel);
 
@@ -468,7 +459,7 @@ namespace WBToolbox.Native.UI
             body.Children.Add(backgroundActions);
             UpdateBackgroundSelectionButtons();
 
-            appearanceStatus = UiFactory.MutedText(GetBackgroundStatusText(), 8.5);
+            appearanceStatus = UiFactory.MutedText(GetBackgroundStatusText(), 12);
             appearanceStatus.Margin = new Thickness(1, 8, 1, 0);
             body.Children.Add(appearanceStatus);
 
@@ -477,7 +468,7 @@ namespace WBToolbox.Native.UI
             surface.Padding = new Thickness(11);
             surface.CornerRadius = new CornerRadius(18);
             surface.BorderThickness = new Thickness(1);
-            surface.SetResourceReference(Border.BackgroundProperty, UiFactory.SurfaceRaisedBrush);
+            surface.SetResourceReference(Border.BackgroundProperty, UiFactory.PopupBrush);
             surface.SetResourceReference(Border.BorderBrushProperty, UiFactory.BorderBrush);
             surface.Effect = new System.Windows.Media.Effects.DropShadowEffect
             {
@@ -487,8 +478,6 @@ namespace WBToolbox.Native.UI
                 Color = Color.FromRgb(23, 55, 114)
             };
             surface.Child = body;
-            appearancePopupScale = new ScaleTransform(1, 1);
-            surface.LayoutTransform = appearancePopupScale;
 
             appearancePopup = new Popup();
             appearancePopup.PlacementTarget = appearanceButton;
@@ -500,7 +489,6 @@ namespace WBToolbox.Native.UI
             appearancePopup.Child = surface;
             appearancePopup.Opened += delegate
             {
-                ApplyScale(appearancePopupScale, currentPopupScale);
                 Motion.FadeSlideIn(surface);
             };
         }

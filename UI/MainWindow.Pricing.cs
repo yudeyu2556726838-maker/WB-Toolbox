@@ -40,19 +40,10 @@ namespace WBToolbox.Native.UI
             card.Margin = new Thickness(0, 0, 0, 4);
             Grid layout = new Grid();
 
-            Grid heading = new Grid();
-            heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            StackPanel headingCopy = new StackPanel();
-            headingCopy.Children.Add(UiFactory.MutedText("WILDBERRIES · 自发货", 11));
             TextBlock pricingTitle = UiFactory.Text("人民币定价计算", 20, FontWeights.Bold);
-            pricingTitle.Margin = new Thickness(0, 2, 0, 0);
-            headingCopy.Children.Add(pricingTitle);
-            heading.Children.Add(headingCopy);
-            AddRow(layout, heading);
+            pricingTitle.Margin = new Thickness(0, 0, 0, 8);
+            AddRow(layout, pricingTitle);
 
-            TextBlock routeLabel = UiFactory.MutedText("自发货方案", 11.5);
-            routeLabel.Margin = new Thickness(0, 8, 0, 4);
-            AddRow(layout, routeLabel);
             Border route = new Border();
             route.MinHeight = 126;
             route.Padding = new Thickness(10, 7, 9, 7);
@@ -66,10 +57,10 @@ namespace WBToolbox.Native.UI
             routeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             routeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             routeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            TextBlock routeName = UiFactory.Text("DPX 东莞", 14.5, FontWeights.Bold);
+            TextBlock routeName = UiFactory.Text("DPX 东莞", 16, FontWeights.Bold);
             routeName.VerticalAlignment = VerticalAlignment.Center;
             routeGrid.Children.Add(routeName);
-            TextBlock autoSegment = UiFactory.MutedText("0.3 kg 自动分段", 10.5);
+            TextBlock autoSegment = UiFactory.MutedText("0.3 kg 自动分段", 13);
             autoSegment.HorizontalAlignment = HorizontalAlignment.Right;
             autoSegment.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(autoSegment, 1);
@@ -106,23 +97,24 @@ namespace WBToolbox.Native.UI
             Border resultCard = new Border();
             resultCard.MinHeight = 78;
             resultCard.Margin = new Thickness(0, 9, 0, 0);
-            resultCard.Padding = new Thickness(12, 9, 12, 9);
+            resultCard.Padding = new Thickness(12, 7, 12, 7);
             resultCard.CornerRadius = new CornerRadius(16);
-            resultCard.BorderThickness = new Thickness(0);
+            resultCard.BorderThickness = new Thickness(1);
+            resultCard.SetResourceReference(Border.BorderBrushProperty, UiFactory.MetricBorderBrush);
             resultCard.SetResourceReference(Border.BackgroundProperty, UiFactory.ResultBrush);
             Grid resultGrid = new Grid();
             resultGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             resultGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             resultGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             resultGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            resultGrid.Children.Add(UiFactory.MutedText("人民币售价", 12));
+            resultGrid.Children.Add(UiFactory.Text("人民币售价", 14, FontWeights.Medium));
             Border resultSegmentPill = UiFactory.Pill("等待输入");
             pricingSegment = resultSegmentPill.Child as TextBlock;
             Grid.SetColumn(resultSegmentPill, 1);
             resultGrid.Children.Add(resultSegmentPill);
             pricingSalePrice = UiFactory.Text("—", 29, FontWeights.Bold);
             pricingSalePrice.TextTrimming = TextTrimming.CharacterEllipsis;
-            pricingSalePrice.Margin = new Thickness(0, 3, 0, 0);
+            pricingSalePrice.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.AccentBrush);
             Grid.SetRow(pricingSalePrice, 1);
             Grid.SetColumnSpan(pricingSalePrice, 2);
             resultGrid.Children.Add(pricingSalePrice);
@@ -144,31 +136,32 @@ namespace WBToolbox.Native.UI
             Grid.SetRow(profit, 1);
             breakdown.Children.Add(profit);
             Border rub = BuildPricingMetric("卢布售价", out pricingRubPrice, new Thickness(3, 3, 0, 0));
-            rub.SetResourceReference(Border.BackgroundProperty, UiFactory.AccentSoftBrush);
+            pricingRubPrice.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.AccentBrush);
+            pricingProfit.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.SuccessBrush);
             Grid.SetRow(rub, 1);
             Grid.SetColumn(rub, 1);
             breakdown.Children.Add(rub);
-            AddRow(layout, breakdown, 1.1);
+            AddRow(layout, breakdown, 1.5);
 
             Border formulaBox = new Border();
             formulaBox.Margin = new Thickness(0, 8, 0, 0);
             formulaBox.Padding = new Thickness(10, 7, 10, 7);
             formulaBox.CornerRadius = new CornerRadius(4, 10, 10, 4);
-            formulaBox.BorderThickness = new Thickness(2, 0, 0, 0);
-            formulaBox.SetResourceReference(Border.BackgroundProperty, UiFactory.SurfaceBrush);
+            formulaBox.BorderThickness = new Thickness(3, 0, 0, 0);
+            formulaBox.SetResourceReference(Border.BackgroundProperty, UiFactory.MetricBrush);
             formulaBox.SetResourceReference(Border.BorderBrushProperty, UiFactory.SuccessBrush);
             StackPanel formulaLayout = new StackPanel();
-            TextBlock formulaLabel = UiFactory.MutedText("计算说明", 11.5);
+            TextBlock formulaLabel = UiFactory.Text("计算说明", 14, FontWeights.Bold);
             formulaLabel.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.SuccessBrush);
             formulaLayout.Children.Add(formulaLabel);
-            pricingFormula = UiFactory.MutedText("填写重量、采购价后自动计算", 11.2);
-            pricingFormula.LineHeight = 16;
+            pricingFormula = UiFactory.Text(string.Empty, 13, FontWeights.Normal);
+            pricingFormula.LineHeight = 20;
             pricingFormula.Margin = new Thickness(0, 3, 0, 0);
             formulaLayout.Children.Add(pricingFormula);
             formulaBox.Child = formulaLayout;
             AddRow(layout, formulaBox);
 
-            pricingStatus = UiFactory.MutedText(string.Empty, 11);
+            pricingStatus = UiFactory.MutedText(string.Empty, 12);
             pricingStatus.MinHeight = 18;
             pricingStatus.Margin = new Thickness(1, 4, 1, 0);
             AddRow(layout, pricingStatus);
@@ -193,7 +186,7 @@ namespace WBToolbox.Native.UI
         private FrameworkElement BuildPricingCategoryControl()
         {
             StackPanel host = new StackPanel { Margin = new Thickness(0, 5, 0, 0) };
-            host.Children.Add(UiFactory.MutedText("佣金类目（可搜索）", 10.5));
+            host.Children.Add(UiFactory.MutedText("佣金类目（可搜索）", 13));
 
             Grid searchWrap = new Grid { Margin = new Thickness(0, 3, 0, 0) };
             pricingCategorySearch = UiFactory.TextBox(string.Empty);
@@ -202,11 +195,11 @@ namespace WBToolbox.Native.UI
             pricingCategorySearch.SetResourceReference(
                 Control.BorderBrushProperty, UiFactory.PricingBorderBrush);
             pricingCategorySearch.MinHeight = 32;
-            pricingCategorySearch.FontSize = 11.5;
+            pricingCategorySearch.FontSize = 14;
             pricingCategorySearch.Padding = new Thickness(9, 4, 9, 4);
             AutomationProperties.SetName(pricingCategorySearch, "搜索定价佣金类目");
             searchWrap.Children.Add(pricingCategorySearch);
-            pricingCategoryHint = UiFactory.MutedText("搜索商品或品类，例如：门", 10.5);
+            pricingCategoryHint = UiFactory.MutedText("搜索商品或品类，例如：门", 13);
             pricingCategoryHint.Margin = new Thickness(10, 0, 8, 0);
             pricingCategoryHint.VerticalAlignment = VerticalAlignment.Center;
             pricingCategoryHint.IsHitTestVisible = false;
@@ -214,7 +207,7 @@ namespace WBToolbox.Native.UI
             host.Children.Add(searchWrap);
 
             pricingCategoryInfo = UiFactory.MutedText(
-                "输入名称后选择类目，平台佣金会自动更新", 9.5);
+                "输入名称后选择类目，平台佣金会自动更新", 12);
             pricingCategoryInfo.Margin = new Thickness(2, 2, 0, 0);
             host.Children.Add(pricingCategoryInfo);
 
@@ -240,7 +233,7 @@ namespace WBToolbox.Native.UI
             pricingCategoryResults.ItemContainerStyle = itemStyle;
             FrameworkElementFactory itemText = new FrameworkElementFactory(typeof(TextBlock));
             itemText.SetBinding(TextBlock.TextProperty, new Binding("."));
-            itemText.SetValue(TextBlock.FontSizeProperty, 11.0);
+            itemText.SetValue(TextBlock.FontSizeProperty, 14.0);
             itemText.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
             pricingCategoryResults.ItemTemplate = new DataTemplate { VisualTree = itemText };
 
@@ -249,7 +242,7 @@ namespace WBToolbox.Native.UI
             popupSurface.Padding = new Thickness(3);
             popupSurface.CornerRadius = new CornerRadius(10);
             popupSurface.BorderThickness = new Thickness(1);
-            popupSurface.SetResourceReference(Border.BackgroundProperty, UiFactory.InputBrush);
+            popupSurface.SetResourceReference(Border.BackgroundProperty, UiFactory.PopupBrush);
             popupSurface.SetResourceReference(Border.BorderBrushProperty, UiFactory.InputBorderBrush);
             popupSurface.SetBinding(FrameworkElement.WidthProperty,
                 new Binding("ActualWidth") { Source = pricingCategorySearch });
@@ -478,14 +471,15 @@ namespace WBToolbox.Native.UI
         {
             Border editor = new Border();
             editor.CornerRadius = new CornerRadius(7);
-            editor.Padding = new Thickness(8, 3, 6, 3);
+            editor.Padding = new Thickness(5, 3, 4, 3);
             editor.BorderThickness = new Thickness(0);
             editor.SetResourceReference(Border.BackgroundProperty, UiFactory.PricingFieldBrush);
             Grid row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            TextBlock labelText = UiFactory.MutedText(label, 10);
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock labelText = UiFactory.MutedText(label, 13);
+            labelText.TextWrapping = TextWrapping.NoWrap;
             labelText.VerticalAlignment = VerticalAlignment.Center;
             row.Children.Add(labelText);
 
@@ -494,7 +488,7 @@ namespace WBToolbox.Native.UI
             input.Padding = new Thickness(1, 0, 1, 0);
             input.BorderThickness = new Thickness(0);
             input.Background = null;
-            input.FontSize = 12.5;
+            input.FontSize = 15;
             input.FontWeight = FontWeights.Bold;
             input.TextAlignment = TextAlignment.Right;
             input.VerticalContentAlignment = VerticalAlignment.Center;
@@ -502,7 +496,7 @@ namespace WBToolbox.Native.UI
             AutomationProperties.SetName(input, accessibleName);
             Grid.SetColumn(input, 1);
             row.Children.Add(input);
-            TextBlock percent = UiFactory.MutedText("%", 10);
+            TextBlock percent = UiFactory.MutedText("%", 12);
             percent.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(percent, 2);
             row.Children.Add(percent);
@@ -513,15 +507,15 @@ namespace WBToolbox.Native.UI
         private static StackPanel BuildPricingField(string label, string suffix, out TextBox input)
         {
             StackPanel field = new StackPanel();
-            field.Children.Add(UiFactory.MutedText(label, 11.5));
+            field.Children.Add(UiFactory.Text(label, 14, FontWeights.Medium));
             Grid inputGrid = new Grid();
             inputGrid.Margin = new Thickness(0, 4, 0, 0);
             input = UiFactory.TextBox(string.Empty);
             input.MinHeight = 40;
-            input.FontSize = 15.5;
+            input.FontSize = 17;
             input.Padding = new Thickness(11, 6, suffix == "CNY" ? 42 : 30, 6);
             inputGrid.Children.Add(input);
-            TextBlock unit = UiFactory.MutedText(suffix, 10.5);
+            TextBlock unit = UiFactory.MutedText(suffix, 12);
             unit.HorizontalAlignment = HorizontalAlignment.Right;
             unit.VerticalAlignment = VerticalAlignment.Center;
             unit.Margin = new Thickness(0, 0, 9, 0);
@@ -534,23 +528,19 @@ namespace WBToolbox.Native.UI
         private static Border BuildPricingMetric(string label, out TextBlock value, Thickness margin)
         {
             Border box = new Border();
-            box.MinHeight = 41;
             box.Margin = margin;
-            box.Padding = new Thickness(10, 6, 10, 6);
+            box.Padding = new Thickness(11, 5, 11, 6);
             box.CornerRadius = new CornerRadius(11);
-            box.BorderThickness = new Thickness(0);
-            box.SetResourceReference(Border.BackgroundProperty, UiFactory.PricingFieldBrush);
-            Grid row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            TextBlock labelText = UiFactory.MutedText(label, 11.2);
-            labelText.VerticalAlignment = VerticalAlignment.Center;
-            row.Children.Add(labelText);
-            value = UiFactory.Text("—", 12, FontWeights.Bold);
-            value.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(value, 1);
-            row.Children.Add(value);
-            box.Child = row;
+            box.BorderThickness = new Thickness(1);
+            box.SetResourceReference(Border.BackgroundProperty, UiFactory.MetricBrush);
+            box.SetResourceReference(Border.BorderBrushProperty, UiFactory.MetricBorderBrush);
+            StackPanel stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            stack.Children.Add(UiFactory.MutedText(label, 13));
+            value = UiFactory.Text("—", 18, FontWeights.SemiBold);
+            value.Margin = new Thickness(0, 1, 0, 0);
+            AutomationProperties.SetName(value, label);
+            stack.Children.Add(value);
+            box.Child = stack;
             return box;
         }
 
@@ -585,7 +575,7 @@ namespace WBToolbox.Native.UI
             if (!NumericInput.TryReadNonNegative(pricingWeight.Text, out weight) ||
                 !NumericInput.TryReadNonNegative(pricingPurchase.Text, out purchase))
             {
-                ClearPricing("请输入重量和采购价");
+                ClearPricing(string.Empty);
                 return;
             }
 
@@ -597,11 +587,15 @@ namespace WBToolbox.Native.UI
                 pricingLogistics.Text = "¥ " + result.LogisticsFee.ToString("N2", CultureInfo.CurrentCulture);
                 pricingCommission.Text = "¥ " + result.CommissionFee.ToString("N2", CultureInfo.CurrentCulture);
                 pricingProfit.Text = "¥ " + result.ProfitAmount.ToString("N2", CultureInfo.CurrentCulture);
-                pricingFormula.Text = result.FreightFormula + "；售价 =（采购价 + 物流费）÷（1 - " +
-                    commissionPercent.ToString("0.##", CultureInfo.CurrentCulture) + "%佣金 - " +
-                    profitPercent.ToString("0.##", CultureInfo.CurrentCulture) + "%利润 - 1.5%提现）";
-                pricingStatus.Text = "已按 DPX 东莞自发货方案计算";
-                pricingStatus.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.MutedBrush);
+                decimal withdrawalPercent = PricingEngine.WithdrawalRate * 100m;
+                decimal remaining = 100m - commissionPercent - profitPercent - withdrawalPercent;
+                pricingFormula.Text = "运费 = " + result.FreightFormula + "\n" +
+                    commissionPercent.ToString("G29", CultureInfo.CurrentCulture) + "%佣金  ·  " +
+                    profitPercent.ToString("G29", CultureInfo.CurrentCulture) + "%利润  ·  " +
+                    withdrawalPercent.ToString("G29", CultureInfo.CurrentCulture) + "%提现\n" +
+                    "售价 =（采购价 + 运费）÷ " + remaining.ToString("G29", CultureInfo.CurrentCulture) + "%";
+                pricingStatus.Text = string.Empty;
+                pricingStatus.Visibility = Visibility.Collapsed;
                 if (currencyMatrix == null)
                 {
                     pricingRubPrice.Text = "等待汇率";
@@ -628,6 +622,8 @@ namespace WBToolbox.Native.UI
             pricingRubPrice.Text = "—";
             pricingFormula.Text = "填写重量、采购价后自动计算";
             pricingStatus.Text = status;
+            pricingStatus.Visibility = string.IsNullOrEmpty(status) ? Visibility.Collapsed : Visibility.Visible;
+            pricingStatus.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.DangerBrush);
         }
     }
 }

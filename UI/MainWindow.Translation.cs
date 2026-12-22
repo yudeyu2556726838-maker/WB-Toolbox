@@ -59,14 +59,14 @@ namespace WBToolbox.Native.UI
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            TextBlock title = UiFactory.Text("互译", 17, FontWeights.Bold);
+            TextBlock title = UiFactory.Text("互译", 19, FontWeights.Bold);
             title.VerticalAlignment = VerticalAlignment.Center;
             heading.Children.Add(title);
             Border directionPill = UiFactory.Pill("中 → 俄");
             directionPill.MinWidth = 58;
             directionPill.MinHeight = 30;
             directionPill.MaxHeight = 30;
-            directionPill.Padding = new Thickness(9, 4, 9, 4);
+            directionPill.Padding = new Thickness(6, 3, 6, 3);
             directionPill.HorizontalAlignment = HorizontalAlignment.Right;
             directionPill.VerticalAlignment = VerticalAlignment.Center;
             translationDirection = directionPill.Child as TextBlock;
@@ -74,7 +74,7 @@ namespace WBToolbox.Native.UI
             translationEngine = UiFactory.ComboBox();
             AutomationProperties.SetName(translationEngine, "翻译引擎");
             translationEngine.ToolTip = "选择翻译引擎";
-            translationEngine.MinWidth = 116;
+            translationEngine.MinWidth = 124;
             translationEngine.VerticalAlignment = VerticalAlignment.Center;
             translationEngine.Margin = new Thickness(0, 0, 7, 0);
             translationEngine.ItemsSource = new[] { "自动选择", "Google", "Bing", "MyMemory", "Yandex API", "Yandex 网页版" };
@@ -90,7 +90,7 @@ namespace WBToolbox.Native.UI
             Grid keyRow = new Grid { Margin = new Thickness(0, 6, 0, 0) };
             keyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             keyRow.ColumnDefinitions.Add(new ColumnDefinition());
-            TextBlock keyLabel = UiFactory.MutedText("API 密钥（仅本次）", 11);
+            TextBlock keyLabel = UiFactory.MutedText("API 密钥（仅本次）", 13);
             keyLabel.VerticalAlignment = VerticalAlignment.Center;
             keyRow.Children.Add(keyLabel);
             yandexKey = new PasswordBox { Padding = new Thickness(7, 4, 7, 4), BorderThickness = new Thickness(0) };
@@ -146,12 +146,13 @@ namespace WBToolbox.Native.UI
             direction.Children.Add(targetLanguage);
             AddRow(layout, direction);
 
-            AddRow(layout, UiFactory.MutedText("原文", 11));
+            AddRow(layout, UiFactory.Text("原文", 14, FontWeights.Medium));
             Grid sourceWrap = new Grid();
             sourceWrap.Margin = new Thickness(0, 4, 0, 0);
             translationSource = UiFactory.TextBox(string.Empty);
             AutomationProperties.SetName(translationSource, "待翻译文本");
             translationSource.AcceptsReturn = true;
+            translationSource.FontWeight = FontWeights.Normal;
             translationSource.TextWrapping = TextWrapping.Wrap;
             translationSource.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             translationSource.MinHeight = 58;
@@ -173,7 +174,7 @@ namespace WBToolbox.Native.UI
                 }
             };
             sourceWrap.Children.Add(translationSource);
-            translationCount = UiFactory.MutedText("0 / 2000", 10);
+            translationCount = UiFactory.MutedText("0 / 2000", 12);
             translationCount.HorizontalAlignment = HorizontalAlignment.Right;
             translationCount.VerticalAlignment = VerticalAlignment.Bottom;
             translationCount.Margin = new Thickness(0, 0, 9, 6);
@@ -205,10 +206,11 @@ namespace WBToolbox.Native.UI
             actions.Children.Add(translationCopyButton);
             AddRow(layout, actions);
 
-            AddRow(layout, UiFactory.MutedText("译文", 11));
+            AddRow(layout, UiFactory.Text("译文", 14, FontWeights.Medium));
             translationResult = UiFactory.TextBox(string.Empty);
             AutomationProperties.SetName(translationResult, "翻译结果");
             translationResult.IsReadOnly = true;
+            translationResult.FontWeight = FontWeights.Normal;
             translationResult.AcceptsReturn = true;
             translationResult.TextWrapping = TextWrapping.Wrap;
             translationResult.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -217,7 +219,7 @@ namespace WBToolbox.Native.UI
             RowDefinition resultRow = AddRow(layout, new EditorHost { Child = translationResult }, 1 - share, 60);
             ConnectTranslationGrip(sourceRow, resultRow);
 
-            translationStatus = UiFactory.MutedText(string.Empty, 10.5);
+            translationStatus = UiFactory.MutedText(string.Empty, 13);
             translationStatus.MinHeight = 18;
             translationStatus.Margin = new Thickness(1, 5, 1, 1);
             translationStatus.TextWrapping = TextWrapping.Wrap;
@@ -247,10 +249,10 @@ namespace WBToolbox.Native.UI
             AddRow(layout, quantityPresets);
 
             UniformGrid presets = new UniformGrid { Columns = 4 };
-            AddTranslationPreset(presets, "💬 客服模板", "亲爱的买家，您的包裹已发出，请耐心等待。");
-            AddTranslationPreset(presets, "✨ 俄文示例", "Здравствуйте! Когда будет отправлен мой заказ?");
-            AddTranslationPreset(presets, "EN 英文", "Hello! When will my order be shipped?");
-            AddTranslationPreset(presets, "JP 日文", "こんにちは、注文はいつ発送されますか？");
+            AddTranslationPreset(presets, "客服模板", "亲爱的买家，您的包裹已发出，请耐心等待。");
+            AddTranslationPreset(presets, "俄文示例", "Здравствуйте! Когда будет отправлен мой заказ?");
+            AddTranslationPreset(presets, "英文示例", "Hello! When will my order be shipped?");
+            AddTranslationPreset(presets, "日文示例", "こんにちは、注文はいつ発送されますか？");
             AddRow(layout, presets);
 
             card.Child = layout;
@@ -331,8 +333,8 @@ namespace WBToolbox.Native.UI
         private void AddTranslationPreset(Panel host, string caption, string text, bool quantity = false)
         {
             Button preset = UiFactory.Button(caption, false);
-            preset.FontSize = quantity ? 11 : 9;
-            preset.MinHeight = 26;
+            preset.FontSize = quantity ? 14 : 13;
+            preset.MinHeight = 30;
             preset.Padding = new Thickness(2, 3, 2, 3);
             preset.Margin = new Thickness(2, 0, 2, 4);
             preset.Click += async delegate

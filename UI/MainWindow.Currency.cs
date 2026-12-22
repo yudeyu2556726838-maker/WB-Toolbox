@@ -90,12 +90,12 @@ namespace WBToolbox.Native.UI
             live.SetResourceReference(Shape.FillProperty, UiFactory.SuccessBrush);
             headline.Children.Add(live);
             Motion.Pulse(live);
-            headline.Children.Add(UiFactory.MutedText("10 秒行情", 10.5));
+            headline.Children.Add(UiFactory.MutedText("10 秒行情", 13));
             heading.Children.Add(headline);
             refreshButton = UiFactory.Button("刷新", false);
             refreshButton.MinHeight = 25;
             refreshButton.Padding = new Thickness(10, 3, 10, 3);
-            refreshButton.FontSize = 10;
+            refreshButton.FontSize = 13;
             refreshButton.Click += async delegate { await RefreshRatesAsync(true); };
             Grid.SetColumn(refreshButton, 1);
             heading.Children.Add(refreshButton);
@@ -113,7 +113,7 @@ namespace WBToolbox.Native.UI
             Grid.SetRow(rateValue, 2);
             layout.Children.Add(rateValue);
 
-            rateCrossRates = UiFactory.MutedText("1 USD = — RUB  ·  100 JPY = — RUB", 10.5);
+            rateCrossRates = UiFactory.MutedText("1 USD = — RUB  ·  100 JPY = — RUB", 12);
             rateCrossRates.Margin = new Thickness(1, 0, 0, 4);
             rateCrossRates.TextTrimming = TextTrimming.CharacterEllipsis;
             Grid.SetRow(rateCrossRates, 3);
@@ -126,13 +126,15 @@ namespace WBToolbox.Native.UI
             Border badgeSurface = UiFactory.Pill("连接中");
             rateBadge = badgeSurface.Child as TextBlock;
             statusLine.Children.Add(badgeSurface);
-            rateStatus = UiFactory.MutedText("正在获取最新汇率…", 10.5);
+            rateStatus = UiFactory.MutedText("正在获取最新汇率…", 12);
             rateStatus.VerticalAlignment = VerticalAlignment.Center;
             rateStatus.TextTrimming = TextTrimming.CharacterEllipsis;
+            rateStatus.TextWrapping = TextWrapping.NoWrap;
+            rateStatus.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("Text") { Source = rateStatus });
             rateStatus.Margin = new Thickness(7, 0, 6, 0);
             Grid.SetColumn(rateStatus, 1);
             statusLine.Children.Add(rateStatus);
-            TextBlock cadence = UiFactory.MutedText("◌ 10s", 10);
+            TextBlock cadence = UiFactory.MutedText("◌ 10s", 12);
             cadence.VerticalAlignment = VerticalAlignment.Center;
             Motion.Float(cadence, 1, 1600, 0);
             Grid.SetColumn(cadence, 2);
@@ -171,7 +173,7 @@ namespace WBToolbox.Native.UI
             rateSwapButton.Width = rateSwapButton.Height = 25;
             rateSwapButton.MinWidth = rateSwapButton.MinHeight = 25;
             rateSwapButton.Margin = new Thickness(3, 0, 3, 0);
-            rateSwapButton.FontSize = 11;
+            rateSwapButton.FontSize = 14;
             rateSwapButton.Click += delegate
             {
                 changingRatePair = true;
@@ -274,10 +276,10 @@ namespace WBToolbox.Native.UI
             }
             row.From.SelectedItem = from;
             row.To.SelectedItem = to;
-            row.Result = UiFactory.Text("—", 14, FontWeights.Bold);
+            row.Result = UiFactory.Text("—", 16, FontWeights.Bold);
             row.Result.HorizontalAlignment = HorizontalAlignment.Right;
             row.Result.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.AccentBrush);
-            row.Detail = UiFactory.MutedText("当前汇率：等待报价", 10.5);
+            row.Detail = UiFactory.MutedText("当前汇率：等待报价", 12);
 
             row.Amount.TextChanged += delegate { RenderConversion(row); };
             row.From.SelectionChanged += delegate { NormalizePair(row); RenderConversion(row); };
@@ -299,7 +301,7 @@ namespace WBToolbox.Native.UI
             swap.Width = swap.Height = 24;
             swap.MinWidth = swap.MinHeight = 24;
             swap.Margin = new Thickness(2, 1, 2, 1);
-            swap.FontSize = 11;
+            swap.FontSize = 14;
             swap.Click += delegate
             {
                 object from = row.From.SelectedItem;
@@ -318,7 +320,7 @@ namespace WBToolbox.Native.UI
             heading.Margin = new Thickness(0, 4, 0, 5);
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            TextBlock pair = UiFactory.Text("币种换算", 12.5, FontWeights.Bold);
+            TextBlock pair = UiFactory.Text("币种换算", 14, FontWeights.Bold);
             heading.Children.Add(pair);
             Grid.SetColumn(row.Result, 1);
             heading.Children.Add(row.Result);
@@ -352,8 +354,7 @@ namespace WBToolbox.Native.UI
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             StackPanel copy = new StackPanel();
-            copy.Children.Add(UiFactory.MutedText("参数设置", 10.5));
-            copy.Children.Add(UiFactory.Text("调整比例 A", 12.5, FontWeights.Bold));
+            copy.Children.Add(UiFactory.Text("调整比例 A", 14, FontWeights.Bold));
             heading.Children.Add(copy);
             Border percentSurface = UiFactory.Pill((settings.AdjustmentRate * 100m).ToString("0.##", CultureInfo.CurrentCulture) + "%");
             adjustmentPercent = percentSurface.Child as TextBlock;

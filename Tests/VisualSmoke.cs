@@ -144,8 +144,7 @@ namespace WBToolbox.Native.Tests
             if (new AppSettings().DarkTheme)
                 throw new InvalidOperationException("新安装没有默认使用白色浅色主题");
             UiFactory.InstallPalette(application, true);
-            AssertGlassPalette(application.Resources);
-            AssertMonochromePalette(application.Resources);
+            AssertPlainContrast(application.Resources);
             AssertPlainBackgroundBase(application.Resources, true);
             string settingsDirectory = Path.Combine(outputDirectory, "settings");
             Directory.CreateDirectory(settingsDirectory);
@@ -202,6 +201,7 @@ namespace WBToolbox.Native.Tests
             AssertEditableCommissionPricing(window, outputDirectory);
             AssertVectorHeaderAndPricingCopy(window);
             AssertActiveModeFitsViewport(window, "默认定价页");
+            AssertPricingReadability(window);
             Capture(window, Path.Combine(outputDirectory, "03-pricing-dark.png"));
             double pricingHeight = window.Height;
             double metricHeight = GetPrivateField<TextBlock>(window, "pricingProfit", BindingFlags.Instance | BindingFlags.NonPublic)
@@ -429,10 +429,21 @@ namespace WBToolbox.Native.Tests
                 throw new InvalidOperationException("关闭悬浮图标后应用没有恢复主窗口");
             }
             toggleTheme.Invoke(window, new object[] { null, new RoutedEventArgs() });
-            AssertGlassPalette(application.Resources);
-            AssertPricingGlassPalette(application.Resources);
-            AssertMonochromePalette(application.Resources);
+            AssertPlainContrast(application.Resources);
             AssertPlainBackgroundBase(application.Resources, false);
+            ShowMode(window, "translation");
+            Wait(window.Dispatcher, 620);
+            Capture(window, Path.Combine(outputDirectory, "04-translation-light.png"));
+            ShowMode(window, "pricing");
+            Wait(window.Dispatcher, 620);
+            Capture(window, Path.Combine(outputDirectory, "04-pricing-light.png"));
+            window.Width = 300;
+            Wait(window.Dispatcher, 160);
+            AssertResponsiveLayout(window);
+            AssertPricingReadability(window);
+            Capture(window, Path.Combine(outputDirectory, "04-pricing-narrow.png"));
+            window.Width = 400;
+            Wait(window.Dispatcher, 160);
             MethodInfo selectSkin = typeof(MainWindow).GetMethod(
                 "SelectBuiltInBackgroundSkin", BindingFlags.Instance | BindingFlags.NonPublic);
             MethodInfo resetBackground = typeof(MainWindow).GetMethod(
@@ -441,11 +452,13 @@ namespace WBToolbox.Native.Tests
                 throw new InvalidOperationException("未找到背景皮肤回归入口");
             selectSkin.Invoke(window, new object[] { null, new RoutedEventArgs() });
             AssertDecoratedOutlinePalette(application.Resources);
+            AssertGlassPalette(application.Resources);
+            AssertPricingGlassPalette(application.Resources);
             ShowMode(window, "pricing");
             Wait(window.Dispatcher, 650);
             Capture(window, Path.Combine(outputDirectory, "04a-pricing-skin-light.png"));
             resetBackground.Invoke(window, new object[] { null, new RoutedEventArgs() });
-            AssertMonochromePalette(application.Resources);
+            AssertPlainContrast(application.Resources);
             ShowMode(window, "currency");
             Wait(window.Dispatcher, 650);
             AssertActiveModeFitsViewport(window, "恢复后的汇率页");
@@ -456,24 +469,24 @@ namespace WBToolbox.Native.Tests
             window.Height = 420;
             Wait(window.Dispatcher, 320);
             Capture(window, Path.Combine(outputDirectory, "05-rate-minimum.png"));
-            AssertResponsiveLayout(window, true);
+            AssertResponsiveLayout(window);
 
             window.Width = 640;
             window.Height = 800;
             Wait(window.Dispatcher, 320);
-            AssertResponsiveLayout(window, false);
+            AssertResponsiveLayout(window);
             Capture(window, Path.Combine(outputDirectory, "14-rate-large.png"));
 
             window.Width = 720;
             window.Height = 520;
             Wait(window.Dispatcher, 320);
-            AssertResponsiveLayout(window, true);
+            AssertResponsiveLayout(window);
             Capture(window, Path.Combine(outputDirectory, "15a-rate-wide-short.png"));
 
             window.Width = 720;
             window.Height = 680;
             Wait(window.Dispatcher, 320);
-            AssertResponsiveLayout(window, false);
+            AssertResponsiveLayout(window);
             Capture(window, Path.Combine(outputDirectory, "15-rate-wide.png"));
             AssertDpiAwareBackgroundCache(window);
             AssertInteractiveResizePerformance(window);
@@ -710,6 +723,21 @@ namespace WBToolbox.Native.Tests
             Wait(window.Dispatcher, 30);
         }
 
+        private static void AssertPricingReadability(MainWindow window)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            foreach (string name in new[] { "pricingProfit", "pricingRubPrice", "pricingLogistics", "pricingCommission" })
+            {
+                TextBlock amount = GetPrivateField<TextBlock>(window, name, flags);
+                if (amount.FontSize < 17 || amount.ActualHeight > amount.FontSize * 1.8)
+                    throw new InvalidOperationException("定价明细字号过小或示例金额换行：" + name);
+            }
+            TextBlock formula = GetPrivateField<TextBlock>(window, "pricingFormula", flags);
+            if (formula.FontSize < 13 || formula.LineHeight < 19 || formula.Text.Split('\n').Length < 3 ||
+                !formula.Text.EndsWith(53.5m.ToString("G29") + "%"))
+                throw new InvalidOperationException("计算说明未分行显示");
+        }
+
         private static void AssertVectorHeaderAndPricingCopy(MainWindow window)
         {
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -865,26 +893,14 @@ namespace WBToolbox.Native.Tests
             return value;
         }
 
-        private static void AssertResponsiveLayout(MainWindow window, bool compactExpected)
+        private static void AssertResponsiveLayout(MainWindow window)
         {
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
             Grid scene = GetPrivateField<Grid>(window, "scene", fields);
-            ScaleTransform scale = GetPrivateField<ScaleTransform>(window, "compactSceneScale", fields);
-            bool compact = scale.ScaleX < 0.999;
-            if (compact != compactExpected || Math.Abs(scale.ScaleX - scale.ScaleY) > 0.001)
-            {
-                throw new InvalidOperationException("窗口自适应缩放状态错误");
-            }
-            if (!compactExpected && (scene.ActualWidth < window.ActualWidth - 4 || scale.ScaleX != 1))
-            {
-                throw new InvalidOperationException("大窗口仍在整体位图缩放或没有填满可用宽度");
-            }
-            double renderedWidth = scene.ActualWidth * scale.ScaleX;
-            double renderedHeight = scene.ActualHeight * scale.ScaleY;
-            if (renderedWidth < window.ActualWidth - 4 || renderedHeight < window.ActualHeight - 4)
-            {
-                throw new InvalidOperationException("响应式场景没有铺满窗口，仍会出现空白边带");
-            }
+            if (!scene.LayoutTransform.Value.IsIdentity ||
+                Math.Abs(scene.ActualWidth - window.ActualWidth) > 4 ||
+                Math.Abs(scene.ActualHeight - window.ActualHeight) > 4)
+                throw new InvalidOperationException("窗口缩放改变了原生字号或未铺满窗口");
         }
 
         private static void AssertGlassPalette(ResourceDictionary resources)
@@ -899,11 +915,11 @@ namespace WBToolbox.Native.Tests
         private static void AssertPlainBackgroundBase(ResourceDictionary resources, bool dark)
         {
             SolidColorBrush brush = resources[UiFactory.SkyBrush] as SolidColorBrush;
-            Color expected = dark ? Colors.Black : Colors.White;
+            Color expected = dark ? Color.FromRgb(16, 23, 34) : Colors.White;
             if (brush == null || brush.Color != expected)
             {
                 throw new InvalidOperationException(
-                    dark ? "深色模式默认背景不是纯黑色" : "浅色模式默认背景不是纯白色");
+                    dark ? "深色模式默认背景不是深蓝灰色" : "浅色模式默认背景不是纯白色");
             }
         }
 
@@ -913,11 +929,26 @@ namespace WBToolbox.Native.Tests
             AssertBrushAlpha(resources, UiFactory.PricingFieldBrush, 0x80, "定价方案输入层");
         }
 
-        private static void AssertMonochromePalette(ResourceDictionary resources)
+        private static void AssertPlainContrast(ResourceDictionary resources)
         {
-            SolidColorBrush border = resources[UiFactory.PricingBorderBrush] as SolidColorBrush;
-            if (border == null || border.Color.R != border.Color.G || border.Color.G != border.Color.B)
-                throw new InvalidOperationException("纯色背景没有使用黑白中性轮廓");
+            foreach (string background in new[] { UiFactory.PricingFieldBrush, UiFactory.InputBrush,
+                UiFactory.MetricBrush, UiFactory.SurfaceBrush, UiFactory.SurfaceRaisedBrush })
+            {
+                Color surface = ((SolidColorBrush)resources[background]).Color;
+                foreach (string key in new[] { UiFactory.TextBrush, UiFactory.MutedBrush,
+                    UiFactory.SuccessBrush, UiFactory.AccentBrush })
+                {
+                    Color text = ((SolidColorBrush)resources[key]).Color;
+                    double a = Luminance(surface), b = Luminance(text);
+                    if ((Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05) < 4.5)
+                        throw new InvalidOperationException("文字对比度不足：" + key + " / " + background);
+                }
+            }
+        }
+
+        private static double Luminance(Color color)
+        {
+            return 0.2126 * color.ScR + 0.7152 * color.ScG + 0.0722 * color.ScB;
         }
 
         private static void AssertDecoratedOutlinePalette(ResourceDictionary resources)
@@ -1005,7 +1036,7 @@ namespace WBToolbox.Native.Tests
                 throw new InvalidOperationException("天空少女皮肤没有恢复图片与装饰层");
             }
             resetBackground.Invoke(window, new object[] { null, new RoutedEventArgs() });
-            AssertMonochromePalette(Application.Current.Resources);
+            AssertPlainContrast(Application.Current.Resources);
             if (backgroundImage.Source != null ||
                 backgroundTint.Visibility != Visibility.Collapsed ||
                 backgroundAmbient.Visibility != Visibility.Collapsed)
@@ -1294,6 +1325,7 @@ namespace WBToolbox.Native.Tests
             double height = window.Height, width = window.Width;
             double sourceHeight = source.ActualHeight, resultHeight = result.ActualHeight;
             double font = source.FontSize;
+            if (font < 16 || engine.FontSize < 14) throw new InvalidOperationException("翻译正文或引擎选择器字号过小");
             if (GetPrivateField<Button>(window, "appearanceButton", flags).FocusVisualStyle != null ||
                 GetPrivateField<Button>(window, "translateButton", flags).FocusVisualStyle != null)
                 throw new InvalidOperationException("按钮仍有系统虚线");
@@ -1321,7 +1353,7 @@ namespace WBToolbox.Native.Tests
             window.Width = 300;
             engine.SelectedItem = "Yandex 网页版";
             Wait(window.Dispatcher, 180);
-            AssertResponsiveLayout(window, false);
+            AssertResponsiveLayout(window);
             Capture(window, Path.Combine(outputDirectory, "02-translation-small.png"));
             window.Width = width;
             window.Height = height;
