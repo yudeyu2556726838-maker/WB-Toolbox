@@ -4,6 +4,8 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Input;
 using System.Windows.Shapes;
 
 namespace WBToolbox.Native.UI
@@ -17,6 +19,72 @@ namespace WBToolbox.Native.UI
         Pin,
         Minus,
         Close
+    }
+
+    // The reflection is drawn between the glass fill and its child. Only the
+    // brush moves; the layout, glyphs, caret and click targets stay in place.
+    internal sealed class GlassBorder : Border
+    {
+        private RadialGradientBrush reflection;
+
+        public GlassBorder() { }
+
+        protected override void OnRender(DrawingContext context)
+        {
+            base.OnRender(context);
+            if (reflection == null) return;
+            double radius = CornerRadius.TopLeft;
+            context.DrawRoundedRectangle(reflection, null, new Rect(RenderSize), radius, radius);
+        }
+
+        protected override void OnMouseEnter(MouseEventArgs e)
+        {
+            base.OnMouseEnter(e);
+            if (reflection == null)
+            {
+                reflection = new RadialGradientBrush(Color.FromArgb(30, 204, 235, 255),
+                    Color.FromArgb(0, 204, 235, 255))
+                {
+                    MappingMode = BrushMappingMode.Absolute,
+                    Opacity = 0
+                };
+                InvalidateVisual();
+            }
+            MoveReflection(e.GetPosition(this));
+            FadeReflection(1, 160);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (reflection != null && IsMouseOver) MoveReflection(e.GetPosition(this));
+        }
+
+        protected override void OnMouseLeave(MouseEventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (reflection != null) FadeReflection(0, 260);
+        }
+
+        private void MoveReflection(Point pointer)
+        {
+            double radius = Math.Min(148, Math.Max(30, ActualWidth * 0.47));
+            reflection.RadiusX = radius;
+            reflection.RadiusY = Math.Min(radius, ActualHeight + 14);
+            reflection.Center = reflection.GradientOrigin = pointer;
+        }
+
+        private void FadeReflection(double target, int milliseconds)
+        {
+            double start = reflection.Opacity;
+            reflection.Opacity = target;
+            reflection.BeginAnimation(Brush.OpacityProperty,
+                new DoubleAnimation(start, target, TimeSpan.FromMilliseconds(milliseconds))
+                {
+                    FillBehavior = FillBehavior.Stop,
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+        }
     }
 
     internal sealed class CardSurface : Grid
@@ -45,7 +113,7 @@ namespace WBToolbox.Native.UI
             backgroundSurface.Effect = cardShadow;
             Children.Add(backgroundSurface);
 
-            contentSurface = new Border();
+            contentSurface = new GlassBorder();
             contentSurface.CornerRadius = new CornerRadius(radius);
             contentSurface.Padding = padding;
             contentSurface.BorderThickness = new Thickness(1);
@@ -70,6 +138,7 @@ namespace WBToolbox.Native.UI
     {
         internal const string WindowBrush = "WB.WindowBrush";
         internal const string SkyBrush = "WB.SkyBrush";
+        internal const string ChromeBrush = "WB.ChromeBrush";
         internal const string SurfaceBrush = "WB.SurfaceBrush";
         internal const string SurfaceRaisedBrush = "WB.SurfaceRaisedBrush";
         internal const string RateBrush = "WB.RateBrush";
@@ -104,6 +173,10 @@ namespace WBToolbox.Native.UI
         {
             ResourceDictionary resources = application.Resources;
             resources[SkyBrush] = Brush(dark ? "#101722" : "#FFFFFF");
+            resources[ChromeBrush] = plain ? (Brush)Brushes.Transparent : Gradient(
+                dark ? "#AC0D1D35" : "#BAFFFFFF",
+                dark ? "#920C2344" : "#9CF4F9FF",
+                dark ? "#400D1D35" : "#48E8F5FF", 0);
             if (plain)
                 InstallPlainColors(resources, dark);
             else
@@ -111,9 +184,14 @@ namespace WBToolbox.Native.UI
 
             resources[DangerBrush] = Brush(dark ? "#FFADBB" : "#AA2342");
             resources[SuccessBrush] = Brush(dark ? "#80E5CD" : "#09665E");
-            resources[MetricBrush] = Brush(dark ? "#EF233245" : "#F7FFFFFF");
-            resources[MetricBorderBrush] = Brush(dark ? "#4D647F" : "#BFCDDC");
-            resources[PopupBrush] = Brush(dark ? "#1E2C3E" : "#FFFFFF");
+            resources[MetricBorderBrush] = plain
+                ? Brush(dark ? "#AC65829F" : "#BAA3B8D2")
+                : Brush(dark ? "#928DBCE7" : "#CAFFFFFF");
+            // Flyouts overlap other text, so retain a denser glass layer here.
+            resources[PopupBrush] = Gradient(
+                dark ? "#F02B405B" : "#F5FFFFFF",
+                dark ? "#E61C2C41" : "#E8F4F8FF",
+                dark ? "#EF19283B" : "#F0EDF3FE", 135);
 
             if (!resources.Contains(ButtonTemplateKey))
             {
@@ -123,39 +201,75 @@ namespace WBToolbox.Native.UI
             }
         }
 
-        internal const string MetricBrush = "WB.MetricBrush";
         internal const string MetricBorderBrush = "WB.MetricBorderBrush";
         internal const string PopupBrush = "WB.PopupBrush";
 
         private static void InstallPlainColors(ResourceDictionary resources, bool dark)
         {
             resources[WindowBrush] = Brushes.Transparent;
-            resources[SurfaceBrush] = Brush(dark ? "#1C293A" : "#F2F5F9");
-            resources[SurfaceRaisedBrush] = Brush(dark ? "#263548" : "#FAFBFD");
-            Brush panel = Gradient(
-                dark ? "#1D2A3C" : "#FAFBFD",
-                dark ? "#192536" : "#F6F8FB",
-                dark ? "#172232" : "#F1F4F8", 135);
-            resources[RateBrush] = panel;
-            resources[ConverterBrush] = panel;
-            resources[TranslatorBrush] = panel;
-            resources[PricingBrush] = panel;
-            resources[PricingGlassBrush] = Brush(dark ? "#142031" : "#EEF2F7");
-            resources[PricingFieldBrush] = Brush(dark ? "#26374C" : "#FFFFFF");
-            resources[PricingBorderBrush] = Brush(dark ? "#536984" : "#B7C4D3");
+            resources[SurfaceBrush] = Gradient(
+                dark ? "#78294161" : "#78FFFFFF",
+                dark ? "#60263852" : "#60F4F4F4",
+                dark ? "#58304863" : "#58E8E8E8",
+                145);
+            resources[SurfaceRaisedBrush] = Gradient(
+                dark ? "#A63C5574" : "#A6FFFFFF",
+                dark ? "#A62C4059" : "#A6E8F0FA",
+                dark ? "#A0304967" : "#A0E5E5E5",
+                145);
+            resources[RateBrush] = Gradient(
+                dark ? "#82294161" : "#82FFFFFF",
+                dark ? "#68233852" : "#68E8F0FA",
+                dark ? "#602C4059" : "#60D5DDF0",
+                142);
+            resources[ConverterBrush] = Gradient(
+                dark ? "#802B415E" : "#80FFFFFF",
+                dark ? "#66233852" : "#66E4ECF7",
+                dark ? "#5C23334C" : "#5CD5DDF0",
+                150);
+            resources[TranslatorBrush] = Gradient(
+                dark ? "#802B415E" : "#80FFFFFF",
+                dark ? "#66233852" : "#66E4ECF7",
+                dark ? "#5C23334C" : "#5CD5DDF0",
+                150);
+            resources[PricingBrush] = Gradient(
+                dark ? "#802B415E" : "#80FFFFFF",
+                dark ? "#66233852" : "#66E4ECF7",
+                dark ? "#5C23334C" : "#5CD5DDF0",
+                145);
+            resources[PricingGlassBrush] = Gradient(
+                dark ? "#52101C2D" : "#62FFFFFF",
+                dark ? "#42132032" : "#4CF4F4F4",
+                dark ? "#3A142133" : "#40E8E8E8",
+                145);
+            resources[PricingFieldBrush] = Gradient(
+                dark ? "#66405E80" : "#78FFFFFF",
+                dark ? "#52304863" : "#64F1F1F1",
+                dark ? "#4A304967" : "#58E5E5E5",
+                145);
+            resources[PricingBorderBrush] = Brush(dark ? "#B36380A2" : "#A497ADC7");
             resources[ResultBrush] = Gradient(
-                dark ? "#203859" : "#E5F0FF",
-                dark ? "#213550" : "#EEF5FF",
-                dark ? "#203246" : "#E7EFF9", 135);
-            resources[InputBrush] = Brush(dark ? "#111C2C" : "#FFFFFF");
-            resources[TextBrush] = Brush(dark ? "#F2F6FD" : "#142236");
-            resources[MutedBrush] = Brush(dark ? "#CAD7E8" : "#384B62");
-            resources[AccentBrush] = Brush(dark ? "#A4D0FF" : "#134F98");
-            resources[AccentSoftBrush] = Brush(dark ? "#2A4362" : "#DFEDFF");
-            resources[PrimaryBrush] = Brush(dark ? "#A8D3FF" : "#1F3857");
-            resources[PrimaryTextBrush] = Brush(dark ? "#0D2239" : "#FFFFFF");
-            resources[BorderBrush] = Brush(dark ? "#465B75" : "#C4CFDC");
-            resources[InputBorderBrush] = Brush(dark ? "#67819F" : "#92A4BA");
+                dark ? "#70356294" : "#8CBFDDFF",
+                dark ? "#60335888" : "#72DFEDFF",
+                dark ? "#60374A76" : "#72C9D6FF",
+                135);
+            resources[InputBrush] = Brush(dark ? "#B5101C2D" : "#B5FFFFFF");
+            resources[TextBrush] = Brush(dark ? "#FFF2F6FD" : "#FF142236");
+            resources[MutedBrush] = Brush(dark ? "#FFCAD7E8" : "#FF384B62");
+            resources[AccentBrush] = Brush(dark ? "#FFA4D0FF" : "#FF134F98");
+            resources[AccentSoftBrush] = Gradient(
+                dark ? "#7A4273A7" : "#AEFFFFFF",
+                dark ? "#70446291" : "#A8CADFFF",
+                dark ? "#70364C77" : "#A8D5DFFC",
+                135);
+            resources[PrimaryBrush] = Gradient(
+                dark ? "#FFC2E4FF" : "#F0264F7A",
+                dark ? "#FFA8D3FF" : "#EA1F3857",
+                dark ? "#FF94BDF5" : "#E61D3050",
+                135);
+            resources[PrimaryTextBrush] = Brush(dark ? "#FF142236" : "#FFFFFFFF");
+            resources[BorderBrush] = Brush(dark ? "#FF465B75" : "#FFC4CFDC");
+            resources[InputBorderBrush] = Brush(dark ? "#FF67819F" : "#FF92A4BA");
         }
 
         private static void InstallDecoratedColors(ResourceDictionary resources, bool dark)
@@ -172,14 +286,22 @@ namespace WBToolbox.Native.UI
                 dark ? "#940B2A5E" : "#A3FFFFFF",
                 dark ? "#8042316E" : "#8ED9EEFF",
                 dark ? "#8422426B" : "#96F7E8FC", 145);
-            Brush panel = Gradient(
-                dark ? "#B0112035" : "#A8FFFFFF",
-                dark ? "#A8183250" : "#92E7F4FF",
-                dark ? "#A025294B" : "#8CF8E4FC", 150);
-            resources[RateBrush] = panel;
-            resources[ConverterBrush] = panel;
-            resources[TranslatorBrush] = panel;
-            resources[PricingBrush] = panel;
+            resources[RateBrush] = Gradient(
+                dark ? "#80062452" : "#72FFFFFF",
+                dark ? "#60144884" : "#54D8F1FF",
+                dark ? "#58452168" : "#4CFFE1F3", 142);
+            resources[ConverterBrush] = Gradient(
+                dark ? "#78051C45" : "#70FFFFFF",
+                dark ? "#5A103D7C" : "#52EAF5FF",
+                dark ? "#523D1E66" : "#48FFE1F3", 150);
+            resources[TranslatorBrush] = Gradient(
+                dark ? "#7806204B" : "#70FFFFFF",
+                dark ? "#5A124886" : "#52DFF3FF",
+                dark ? "#52451F68" : "#48F8E4FC", 150);
+            resources[PricingBrush] = Gradient(
+                dark ? "#7806204B" : "#70FFFFFF",
+                dark ? "#5A124886" : "#52DAF1FF",
+                dark ? "#52451F68" : "#48F4E1FF", 145);
             resources[PricingGlassBrush] = Gradient(
                 dark ? "#52082140" : "#58FFFFFF",
                 dark ? "#42163154" : "#42DFF3FF",
@@ -190,9 +312,9 @@ namespace WBToolbox.Native.UI
                 dark ? "#4A241E44" : "#58F2E5FF", 145);
             resources[PricingBorderBrush] = Brush(dark ? "#8A90CBF5" : "#AA5B91D3");
             resources[ResultBrush] = Gradient(
-                dark ? "#DE1B3956" : "#DEE3F3FF",
-                dark ? "#D6203454" : "#D6EBEDFF",
-                dark ? "#D6203454" : "#D6EBEDFF", 135);
+                dark ? "#62094989" : "#68DCF6FF",
+                dark ? "#54422C84" : "#58EADEFF",
+                dark ? "#54422C84" : "#58EADEFF", 135);
             resources[InputBrush] = Brush(dark ? "#9A082858" : "#B5FCFEFF");
             resources[TextBrush] = Brush(dark ? "#F4F8FF" : "#173D69");
             resources[MutedBrush] = Brush(dark ? "#D5E9F8" : "#244F78");
@@ -217,7 +339,7 @@ namespace WBToolbox.Native.UI
 
         internal static Border Pill(string text)
         {
-            Border pill = new Border();
+            Border pill = new GlassBorder();
             pill.CornerRadius = new CornerRadius(8);
             pill.Padding = new Thickness(8, 3, 8, 3);
             pill.BorderThickness = new Thickness(1);
@@ -418,7 +540,7 @@ namespace WBToolbox.Native.UI
 
         private static ControlTemplate CreateButtonTemplate(double radius)
         {
-            FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
+            FrameworkElementFactory border = new FrameworkElementFactory(typeof(GlassBorder));
             border.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
             border.SetBinding(Border.BackgroundProperty, new Binding("Background") { RelativeSource = RelativeSource.TemplatedParent });
             border.SetBinding(Border.BorderBrushProperty, new Binding("BorderBrush") { RelativeSource = RelativeSource.TemplatedParent });
@@ -442,7 +564,7 @@ namespace WBToolbox.Native.UI
 
         private static ControlTemplate CreateTextBoxTemplate(double radius)
         {
-            FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
+            FrameworkElementFactory border = new FrameworkElementFactory(typeof(GlassBorder));
             border.Name = "InputBorder";
             border.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
             border.SetBinding(Border.BackgroundProperty, new Binding("Background") { RelativeSource = RelativeSource.TemplatedParent });
@@ -523,7 +645,7 @@ namespace WBToolbox.Native.UI
                 Mode = BindingMode.TwoWay
             });
 
-            FrameworkElementFactory popupBorder = new FrameworkElementFactory(typeof(Border));
+            FrameworkElementFactory popupBorder = new FrameworkElementFactory(typeof(GlassBorder));
             popupBorder.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
             popupBorder.SetValue(Border.BorderThicknessProperty, new Thickness(1));
             popupBorder.SetValue(Border.PaddingProperty, new Thickness(3));
@@ -554,7 +676,8 @@ namespace WBToolbox.Native.UI
 
         private static ControlTemplate CreateTransparentToggleTemplate()
         {
-            FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
+            FrameworkElementFactory border = new FrameworkElementFactory(typeof(GlassBorder));
+            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
             border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
             ControlTemplate template = new ControlTemplate(typeof(ToggleButton));
             template.VisualTree = border;

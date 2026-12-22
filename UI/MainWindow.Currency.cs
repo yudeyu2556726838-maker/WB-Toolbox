@@ -344,7 +344,17 @@ namespace WBToolbox.Native.UI
             row.From.SelectionChanged += delegate { updateHeading(); };
             row.To.SelectionChanged += delegate { updateHeading(); };
             updateHeading();
-            return layout;
+            return ConversionSurface(layout);
+        }
+
+        private static GlassBorder ConversionSurface(UIElement content)
+        {
+            return new GlassBorder
+            {
+                Background = Brushes.Transparent,
+                CornerRadius = new CornerRadius(10),
+                Child = content
+            };
         }
 
         private UIElement BuildAdjustmentBlock()
@@ -409,7 +419,7 @@ namespace WBToolbox.Native.UI
             Grid.SetColumn(reset, 2);
             controls.Children.Add(reset);
             layout.Children.Add(controls);
-            return layout;
+            return ConversionSurface(layout);
         }
 
         private static UIElement BuildDivider()

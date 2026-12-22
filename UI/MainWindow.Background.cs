@@ -383,7 +383,12 @@ namespace WBToolbox.Native.UI
             if (backgroundTint != null)
                 backgroundTint.Visibility = decorated ? Visibility.Visible : Visibility.Collapsed;
             if (backgroundAmbient != null)
-                backgroundAmbient.Visibility = decorated ? Visibility.Visible : Visibility.Collapsed;
+            {
+                backgroundAmbient.Visibility = Visibility.Visible;
+                backgroundAmbient.Opacity = decorated
+                    ? (settings.DarkTheme ? 0.52 : 0.66)
+                    : (settings.DarkTheme ? 0.30 : 0.48);
+            }
         }
 
         private void UpdateBackgroundSelectionButtons()

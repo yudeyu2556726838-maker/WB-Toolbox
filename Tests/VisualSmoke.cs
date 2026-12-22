@@ -457,6 +457,15 @@ namespace WBToolbox.Native.Tests
             ShowMode(window, "pricing");
             Wait(window.Dispatcher, 650);
             Capture(window, Path.Combine(outputDirectory, "04a-pricing-skin-light.png"));
+            toggleTheme.Invoke(window, new object[] { null, new RoutedEventArgs() });
+            Wait(window.Dispatcher, 540);
+            AssertGlassPalette(application.Resources);
+            AssertPricingGlassPalette(application.Resources);
+            Capture(window, Path.Combine(outputDirectory, "04b-pricing-skin-dark.png"));
+            ShowMode(window, "translation");
+            Wait(window.Dispatcher, 620);
+            Capture(window, Path.Combine(outputDirectory, "04c-translation-skin-dark.png"));
+            toggleTheme.Invoke(window, new object[] { null, new RoutedEventArgs() });
             resetBackground.Invoke(window, new object[] { null, new RoutedEventArgs() });
             AssertPlainContrast(application.Resources);
             ShowMode(window, "currency");
@@ -906,6 +915,10 @@ namespace WBToolbox.Native.Tests
         private static void AssertGlassPalette(ResourceDictionary resources)
         {
             AssertBrushAlpha(resources, UiFactory.WindowBrush, 0x30, "窗口蒙层");
+            AssertBrushAlpha(resources, UiFactory.RateBrush, 0x82, "汇率卡片");
+            AssertBrushAlpha(resources, UiFactory.ConverterBrush, 0x80, "换算卡片");
+            AssertBrushAlpha(resources, UiFactory.TranslatorBrush, 0x80, "互译卡片");
+            AssertBrushAlpha(resources, UiFactory.PopupBrush, 0xF5, "弹出菜单");
             AssertBrushAlpha(resources, UiFactory.SurfaceBrush, 0x80, "普通卡片");
             AssertBrushAlpha(resources, UiFactory.SurfaceRaisedBrush, 0xA8, "抬升组件");
             AssertBrushAlpha(resources, UiFactory.InputBrush, 0xB8, "输入组件");
@@ -925,16 +938,41 @@ namespace WBToolbox.Native.Tests
 
         private static void AssertPricingGlassPalette(ResourceDictionary resources)
         {
+            AssertBrushAlpha(resources, UiFactory.PricingBrush, 0x80, "定价卡片");
+            AssertBrushAlpha(resources, UiFactory.ResultBrush, 0x8C, "定价结果");
             AssertBrushAlpha(resources, UiFactory.PricingGlassBrush, 0x68, "定价方案玻璃层");
             AssertBrushAlpha(resources, UiFactory.PricingFieldBrush, 0x80, "定价方案输入层");
         }
 
+        private static IEnumerable<Color> SurfaceColors(Brush brush, Color underlay)
+        {
+            SolidColorBrush solid = brush as SolidColorBrush;
+            if (solid != null)
+                yield return Over(solid.Color, underlay);
+            else
+                foreach (GradientStop stop in ((GradientBrush)brush).GradientStops)
+                    yield return Over(stop.Color, underlay);
+        }
+
+        private static Color Over(Color top, Color bottom)
+        {
+            double a = top.A / 255.0;
+            return Color.FromRgb(
+                (byte)Math.Round(top.R * a + bottom.R * (1 - a)),
+                (byte)Math.Round(top.G * a + bottom.G * (1 - a)),
+                (byte)Math.Round(top.B * a + bottom.B * (1 - a)));
+        }
+
         private static void AssertPlainContrast(ResourceDictionary resources)
         {
+            AssertGlassPalette(resources);
+            AssertPricingGlassPalette(resources);
+            Color sky = ((SolidColorBrush)resources[UiFactory.SkyBrush]).Color;
+            foreach (Color panel in SurfaceColors((Brush)resources[UiFactory.PricingBrush], sky))
             foreach (string background in new[] { UiFactory.PricingFieldBrush, UiFactory.InputBrush,
-                UiFactory.MetricBrush, UiFactory.SurfaceBrush, UiFactory.SurfaceRaisedBrush })
+                UiFactory.ResultBrush, UiFactory.AccentSoftBrush, UiFactory.SurfaceBrush, UiFactory.SurfaceRaisedBrush })
+            foreach (Color surface in SurfaceColors((Brush)resources[background], panel))
             {
-                Color surface = ((SolidColorBrush)resources[background]).Color;
                 foreach (string key in new[] { UiFactory.TextBrush, UiFactory.MutedBrush,
                     UiFactory.SuccessBrush, UiFactory.AccentBrush })
                 {
@@ -1014,11 +1052,13 @@ namespace WBToolbox.Native.Tests
             {
                 throw new InvalidOperationException("外观设置缺少默认纯色或内置背景皮肤入口");
             }
-            if (backgroundImage.Source != null ||
-                backgroundTint.Visibility != Visibility.Collapsed ||
-                backgroundAmbient.Visibility != Visibility.Collapsed)
+            double plainOpacity = backgroundAmbient.Opacity;
+            FrameworkElement bubble = (FrameworkElement)VisualTreeHelper.GetChild(backgroundAmbient, 0);
+            if (backgroundImage.Source != null || backgroundTint.Visibility != Visibility.Collapsed ||
+                backgroundAmbient.Visibility != Visibility.Visible || plainOpacity <= 0 ||
+                !Motion.IsContinuousMotionRunning(bubble))
             {
-                throw new InvalidOperationException("默认纯色背景仍加载图片或彩色装饰层");
+                throw new InvalidOperationException("默认背景应仅保留轻量动态光效");
             }
 
             MethodInfo selectSkin = typeof(MainWindow).GetMethod(
@@ -1031,7 +1071,7 @@ namespace WBToolbox.Native.Tests
             AssertDecoratedOutlinePalette(Application.Current.Resources);
             if (backgroundImage.Source == null ||
                 backgroundTint.Visibility != Visibility.Visible ||
-                backgroundAmbient.Visibility != Visibility.Visible)
+                backgroundAmbient.Visibility != Visibility.Visible || backgroundAmbient.Opacity <= plainOpacity)
             {
                 throw new InvalidOperationException("天空少女皮肤没有恢复图片与装饰层");
             }
@@ -1039,7 +1079,7 @@ namespace WBToolbox.Native.Tests
             AssertPlainContrast(Application.Current.Resources);
             if (backgroundImage.Source != null ||
                 backgroundTint.Visibility != Visibility.Collapsed ||
-                backgroundAmbient.Visibility != Visibility.Collapsed)
+                backgroundAmbient.Visibility != Visibility.Visible || backgroundAmbient.Opacity != plainOpacity)
             {
                 throw new InvalidOperationException("切回默认纯色后仍残留皮肤图层");
             }
@@ -1295,20 +1335,22 @@ namespace WBToolbox.Native.Tests
             MethodInfo begin = typeof(MainWindow).GetMethod("BeginInteractiveResize", fields);
             MethodInfo end = typeof(MainWindow).GetMethod("EndInteractiveResize", fields);
             Image background = GetPrivateField<Image>(window, "backgroundImage", fields);
+            Canvas ambient = GetPrivateField<Canvas>(window, "backgroundAmbient", fields);
+            FrameworkElement bubble = (FrameworkElement)ambient.Children[0];
             if (begin == null || end == null)
             {
                 throw new InvalidOperationException("未找到交互缩放性能模式入口");
             }
 
             begin.Invoke(window, null);
-            if (Motion.IsContinuousMotionRunning(background) ||
+            if (Motion.IsContinuousMotionRunning(background) || Motion.IsContinuousMotionRunning(bubble) ||
                 RenderOptions.GetBitmapScalingMode(background) != BitmapScalingMode.LowQuality)
             {
                 throw new InvalidOperationException("拖动窗口期间没有暂停持续动画或降低重采样开销");
             }
             end.Invoke(window, null);
             Wait(window.Dispatcher, 60);
-            if (Motion.IsContinuousMotionRunning(background) ||
+            if (Motion.IsContinuousMotionRunning(background) || !Motion.IsContinuousMotionRunning(bubble) ||
                 RenderOptions.GetBitmapScalingMode(background) != BitmapScalingMode.HighQuality)
             {
                 throw new InvalidOperationException("窗口缩放结束后没有恢复高质量渲染");
@@ -1325,6 +1367,9 @@ namespace WBToolbox.Native.Tests
             double height = window.Height, width = window.Width;
             double sourceHeight = source.ActualHeight, resultHeight = result.ActualHeight;
             double font = source.FontSize;
+            foreach (Control control in new Control[] { source, result, GetPrivateField<Button>(window, "translateButton", flags) })
+                if (!(VisualTreeHelper.GetChild(control, 0) is GlassBorder))
+                    throw new InvalidOperationException("翻译输入、输出或按钮未使用动态玻璃模板");
             if (font < 16 || engine.FontSize < 14) throw new InvalidOperationException("翻译正文或引擎选择器字号过小");
             if (GetPrivateField<Button>(window, "appearanceButton", flags).FocusVisualStyle != null ||
                 GetPrivateField<Button>(window, "translateButton", flags).FocusVisualStyle != null)

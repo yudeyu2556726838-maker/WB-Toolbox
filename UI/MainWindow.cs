@@ -164,6 +164,14 @@ namespace WBToolbox.Native.UI
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(22) });
 
+            foreach (int row in new[] { 0, 2 })
+            {
+                Border strip = new Border { IsHitTestVisible = false };
+                strip.SetResourceReference(Border.BackgroundProperty, UiFactory.ChromeBrush);
+                Grid.SetRow(strip, row);
+                root.Children.Add(strip);
+            }
+
             UIElement header = BuildHeader();
             Grid.SetRow(header, 0);
             root.Children.Add(header);
@@ -200,7 +208,6 @@ namespace WBToolbox.Native.UI
         {
             Canvas ambient = new Canvas();
             ambient.IsHitTestVisible = false;
-            ambient.Opacity = settings.DarkTheme ? 0.52 : 0.66;
 
             AddAmbientBubble(ambient, 245, 54, 92, "#55BCEBFF", 6, 8200, 0);
             AddAmbientBubble(ambient, 32, 385, 70, "#49F3B7DF", 8, 10600, 900);
@@ -316,7 +323,7 @@ namespace WBToolbox.Native.UI
             AddModeOption(menu, "translation", "译", "四语翻译");
             AddModeOption(menu, "pricing", "价", "WB 定价");
 
-            Border surface = new Border();
+            Border surface = new GlassBorder();
             surface.Width = 166;
             surface.Padding = new Thickness(7);
             surface.CornerRadius = new CornerRadius(16);
@@ -400,7 +407,7 @@ namespace WBToolbox.Native.UI
             heading.Children.Add(close);
             body.Children.Add(heading);
 
-            Border themeRow = new Border();
+            Border themeRow = new GlassBorder();
             themeRow.Margin = new Thickness(0, 10, 0, 8);
             themeRow.Padding = new Thickness(8, 7, 7, 7);
             themeRow.CornerRadius = new CornerRadius(12);
@@ -463,7 +470,7 @@ namespace WBToolbox.Native.UI
             appearanceStatus.Margin = new Thickness(1, 8, 1, 0);
             body.Children.Add(appearanceStatus);
 
-            Border surface = new Border();
+            Border surface = new GlassBorder();
             surface.Width = 286;
             surface.Padding = new Thickness(11);
             surface.CornerRadius = new CornerRadius(18);
@@ -548,6 +555,7 @@ namespace WBToolbox.Native.UI
         {
             settings.DarkTheme = !settings.DarkTheme;
             ApplyThemePalette();
+            UpdateBackgroundLayerVisibility();
             UpdateBackgroundOpacity();
             themeButton.Content = settings.DarkTheme ? "☀ 日间" : "☾ 夜间";
             if (appearanceStatus != null) appearanceStatus.Text = GetBackgroundStatusText();

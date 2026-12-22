@@ -98,7 +98,7 @@ namespace WBToolbox.Native.UI
             yandexKey.ToolTip = "Yandex Cloud 服务账号 API 密钥，不保存到磁盘";
             yandexKey.SetResourceReference(Control.ForegroundProperty, UiFactory.TextBrush);
             yandexKey.Background = System.Windows.Media.Brushes.Transparent;
-            Border keyBorder = new Border
+            Border keyBorder = new GlassBorder
             {
                 CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1),
                 Margin = new Thickness(6, 0, 0, 0), Child = yandexKey
@@ -445,6 +445,7 @@ namespace WBToolbox.Native.UI
                 translationResult.Text = result.Text;
                 translationCopyButton.IsEnabled = !string.IsNullOrWhiteSpace(result.Text);
                 SetTranslationStatus("翻译完成 · " + result.Provider, false);
+                Motion.Pop(translationResult);
             }
             catch (OperationCanceledException)
             {

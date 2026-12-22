@@ -44,7 +44,7 @@ namespace WBToolbox.Native.UI
             pricingTitle.Margin = new Thickness(0, 0, 0, 8);
             AddRow(layout, pricingTitle);
 
-            Border route = new Border();
+            Border route = new GlassBorder();
             route.MinHeight = 126;
             route.Padding = new Thickness(10, 7, 9, 7);
             route.CornerRadius = new CornerRadius(12);
@@ -94,7 +94,7 @@ namespace WBToolbox.Native.UI
             inputGrid.Children.Add(purchaseField);
             AddRow(layout, inputGrid);
 
-            Border resultCard = new Border();
+            Border resultCard = new GlassBorder();
             resultCard.MinHeight = 78;
             resultCard.Margin = new Thickness(0, 9, 0, 0);
             resultCard.Padding = new Thickness(12, 7, 12, 7);
@@ -136,6 +136,7 @@ namespace WBToolbox.Native.UI
             Grid.SetRow(profit, 1);
             breakdown.Children.Add(profit);
             Border rub = BuildPricingMetric("卢布售价", out pricingRubPrice, new Thickness(3, 3, 0, 0));
+            rub.SetResourceReference(Border.BackgroundProperty, UiFactory.AccentSoftBrush);
             pricingRubPrice.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.AccentBrush);
             pricingProfit.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.SuccessBrush);
             Grid.SetRow(rub, 1);
@@ -143,12 +144,12 @@ namespace WBToolbox.Native.UI
             breakdown.Children.Add(rub);
             AddRow(layout, breakdown, 1.5);
 
-            Border formulaBox = new Border();
+            Border formulaBox = new GlassBorder();
             formulaBox.Margin = new Thickness(0, 8, 0, 0);
             formulaBox.Padding = new Thickness(10, 7, 10, 7);
             formulaBox.CornerRadius = new CornerRadius(4, 10, 10, 4);
             formulaBox.BorderThickness = new Thickness(3, 0, 0, 0);
-            formulaBox.SetResourceReference(Border.BackgroundProperty, UiFactory.MetricBrush);
+            formulaBox.SetResourceReference(Border.BackgroundProperty, UiFactory.SurfaceBrush);
             formulaBox.SetResourceReference(Border.BorderBrushProperty, UiFactory.SuccessBrush);
             StackPanel formulaLayout = new StackPanel();
             TextBlock formulaLabel = UiFactory.Text("计算说明", 14, FontWeights.Bold);
@@ -237,7 +238,7 @@ namespace WBToolbox.Native.UI
             itemText.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
             pricingCategoryResults.ItemTemplate = new DataTemplate { VisualTree = itemText };
 
-            Border popupSurface = new Border();
+            Border popupSurface = new GlassBorder();
             popupSurface.MaxHeight = 260;
             popupSurface.Padding = new Thickness(3);
             popupSurface.CornerRadius = new CornerRadius(10);
@@ -469,7 +470,7 @@ namespace WBToolbox.Native.UI
             string accessibleName,
             out TextBox input)
         {
-            Border editor = new Border();
+            Border editor = new GlassBorder();
             editor.CornerRadius = new CornerRadius(7);
             editor.Padding = new Thickness(5, 3, 4, 3);
             editor.BorderThickness = new Thickness(0);
@@ -527,12 +528,12 @@ namespace WBToolbox.Native.UI
 
         private static Border BuildPricingMetric(string label, out TextBlock value, Thickness margin)
         {
-            Border box = new Border();
+            Border box = new GlassBorder();
             box.Margin = margin;
             box.Padding = new Thickness(11, 5, 11, 6);
             box.CornerRadius = new CornerRadius(11);
             box.BorderThickness = new Thickness(1);
-            box.SetResourceReference(Border.BackgroundProperty, UiFactory.MetricBrush);
+            box.SetResourceReference(Border.BackgroundProperty, UiFactory.PricingFieldBrush);
             box.SetResourceReference(Border.BorderBrushProperty, UiFactory.MetricBorderBrush);
             StackPanel stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             stack.Children.Add(UiFactory.MutedText(label, 13));
