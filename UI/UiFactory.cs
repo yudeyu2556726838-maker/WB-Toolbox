@@ -326,6 +326,7 @@ namespace WBToolbox.Native.UI
         internal static ComboBox ComboBox()
         {
             ComboBox input = new ComboBox();
+            input.FocusVisualStyle = null;
             input.FontSize = 11;
             input.FontWeight = FontWeights.Bold;
             input.Padding = new Thickness(7, 4, 5, 4);
@@ -337,6 +338,7 @@ namespace WBToolbox.Native.UI
             input.SetResourceReference(Control.BorderBrushProperty, InputBorderBrush);
 
             Style itemStyle = new Style(typeof(ComboBoxItem));
+            itemStyle.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
             itemStyle.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(TextBrush)));
             itemStyle.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
             itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(8, 6, 8, 6)));
@@ -350,6 +352,7 @@ namespace WBToolbox.Native.UI
         internal static Button Button(string caption, bool accent)
         {
             Button button = new Button();
+            button.FocusVisualStyle = null;
             button.Content = caption;
             button.FontSize = 12;
             button.FontWeight = FontWeights.Bold;

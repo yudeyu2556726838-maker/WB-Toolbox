@@ -50,20 +50,20 @@ namespace WBToolbox.Native.UI
             refreshTimer.Interval = TimeSpan.FromSeconds(10);
             refreshTimer.Tick += async delegate { await RefreshRatesAsync(false); };
 
-            StackPanel panel = new StackPanel();
-            panel.Children.Add(BuildRateCard());
+            Grid panel = new Grid();
+            AddRow(panel, BuildRateCard(), 1);
 
             CardSurface converter = UiFactory.Card(UiFactory.ConverterBrush, 19, new Thickness(13, 11, 13, 11));
-            StackPanel converterLayout = new StackPanel();
+            Grid converterLayout = new Grid();
             primaryConversion = BuildConversionRow("100", Currencies.Cny, Currencies.Rub);
-            converterLayout.Children.Add(BuildConversionBlock("第一组换算", primaryConversion));
-            converterLayout.Children.Add(BuildDivider());
+            AddRow(converterLayout, BuildConversionBlock("第一组换算", primaryConversion), 1);
+            AddRow(converterLayout, BuildDivider());
             secondaryConversion = BuildConversionRow("1000", Currencies.Rub, Currencies.Cny);
-            converterLayout.Children.Add(BuildConversionBlock("第二组换算", secondaryConversion));
-            converterLayout.Children.Add(BuildDivider());
-            converterLayout.Children.Add(BuildAdjustmentBlock());
+            AddRow(converterLayout, BuildConversionBlock("第二组换算", secondaryConversion), 1);
+            AddRow(converterLayout, BuildDivider());
+            AddRow(converterLayout, BuildAdjustmentBlock());
             converter.Child = converterLayout;
-            panel.Children.Add(converter);
+            AddRow(panel, converter, 2.2);
             return WrapScroll(panel);
         }
 
@@ -106,6 +106,8 @@ namespace WBToolbox.Native.UI
             layout.Children.Add(pairSelector);
 
             rateValue = UiFactory.Text("1 CNY = — RUB", 21, FontWeights.Bold);
+            layout.RowDefinitions[2].Height = new GridLength(1, GridUnitType.Star);
+            rateValue.VerticalAlignment = VerticalAlignment.Center;
             rateValue.Margin = new Thickness(0, 4, 0, 1);
             AutomationProperties.SetName(rateValue, "当前主行情汇率");
             Grid.SetRow(rateValue, 2);
@@ -285,7 +287,7 @@ namespace WBToolbox.Native.UI
 
         private UIElement BuildConversionBlock(string accessibleName, ConversionRow row)
         {
-            StackPanel layout = new StackPanel();
+            Grid layout = new Grid();
             AutomationProperties.SetName(layout, accessibleName);
 
             Grid selectors = new Grid();
@@ -310,7 +312,7 @@ namespace WBToolbox.Native.UI
             selectors.Children.Add(swap);
             Grid.SetColumn(row.To, 2);
             selectors.Children.Add(row.To);
-            layout.Children.Add(selectors);
+            AddRow(layout, selectors);
 
             Grid heading = new Grid();
             heading.Margin = new Thickness(0, 4, 0, 5);
@@ -320,11 +322,13 @@ namespace WBToolbox.Native.UI
             heading.Children.Add(pair);
             Grid.SetColumn(row.Result, 1);
             heading.Children.Add(row.Result);
-            layout.Children.Add(heading);
-
-            layout.Children.Add(row.Amount);
+            heading.VerticalAlignment = VerticalAlignment.Center;
+            AddRow(layout, heading, 1);
+            row.Amount.VerticalContentAlignment = VerticalAlignment.Center;
+            row.Amount.MaxHeight = 58;
+            AddRow(layout, row.Amount, 1.35);
             row.Detail.Margin = new Thickness(1, 4, 0, 0);
-            layout.Children.Add(row.Detail);
+            AddRow(layout, row.Detail);
 
             Action updateHeading = delegate
             {

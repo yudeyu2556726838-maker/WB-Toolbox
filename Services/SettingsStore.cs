@@ -37,6 +37,8 @@ namespace WBToolbox.Native.Services
         public string PricingCategoryKey { get; set; }
         public string RateBaseCurrency { get; set; }
         public string RateQuoteCurrency { get; set; }
+        public string TranslationEngine { get; set; }
+        public double TranslationSourceShare { get; set; }
         public bool HasMiniPosition { get; set; }
         public double MiniLeft { get; set; }
         public double MiniTop { get; set; }

@@ -91,6 +91,26 @@ namespace WBToolbox.Native.Tests
             }
         }
 
+        private sealed class YandexHandler : HttpMessageHandler
+        {
+            internal int Calls;
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                Calls++;
+                Check(request.Method == HttpMethod.Post &&
+                    request.RequestUri.AbsoluteUri == "https://translate.api.cloud.yandex.net/translate/v2/translate" &&
+                    request.Headers.Authorization.ToString() == "Api-Key test-key", "Yandex request uses scoped authorization");
+                string body = await request.Content.ReadAsStringAsync();
+                Check(body.Contains("\"targetLanguageCode\":\"zh\"") && body.Contains("\"texts\":[\"привет\"]") &&
+                    (Calls == 1 ? body.Contains("\"sourceLanguageCode\":\"ru\"") : !body.Contains("sourceLanguageCode")),
+                    "Yandex language mapping and auto detection");
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"translations\":[{\"text\":\"你好\"}]}")
+                };
+            }
+        }
+
         private sealed class BingHandler : HttpMessageHandler
         {
             internal int BingBootstrapCalls;
@@ -132,6 +152,7 @@ namespace WBToolbox.Native.Tests
 
         private static async Task Run()
         {
+            await TestEngineSelection();
             Check(TranslationService.ParseMyMemoryResponse(BadTopEntry, "привет", "ru", "zh-CN") == "你好", "reject polluted top entry and select correct Chinese");
             Reject(BadTopEntry.Replace("你好", "ещё неверно"), "привет", "all wrong-language candidates");
             Reject(BadTopEntry.Replace("你好", "有效中文").Replace("\"segment\":\"привет\"", "\"segment\":\"другой текст\""), "привет", "unrelated source segments");
@@ -402,6 +423,51 @@ namespace WBToolbox.Native.Tests
                 await Task.Delay(1100);
                 Check(handler.LateFailures == 2, "both abandoned providers finish with late faults");
             }
+        }
+
+        private static async Task TestEngineSelection()
+        {
+            FakeHandler handler = new FakeHandler { GoogleSucceeds = true };
+            using (TranslationService service = new TranslationService(handler))
+            {
+                await service.TranslateAsync("привет", "ru", "zh-CN", CancellationToken.None, TranslationEngine.Google);
+                TranslationResult result = await service.TranslateAsync("привет", "ru", "zh-CN", CancellationToken.None, TranslationEngine.MyMemory);
+                Check(handler.GoogleCalls == 1 && handler.MyMemoryCalls == 1 && result.Provider == "MyMemory",
+                    "manual providers do not share cache or race");
+                handler.GoogleSucceeds = false;
+                try
+                {
+                    await service.TranslateAsync("ещё", "ru", "zh-CN", CancellationToken.None, TranslationEngine.Google);
+                    throw new Exception("manual failure unexpectedly succeeded");
+                }
+                catch (HttpRequestException) { Check(handler.MyMemoryCalls == 1, "manual failure never falls back"); }
+            }
+            var bing = new BingHandler();
+            using (var service = new TranslationService(bing))
+            {
+                TranslationResult result = await service.TranslateAsync("Hello world", "en", "ru", CancellationToken.None, TranslationEngine.Bing);
+                Check(result.Provider == "Bing 翻译" && bing.BingTranslationCalls == 1, "manual Bing");
+            }
+            var yandex = new YandexHandler();
+            using (var service = new TranslationService(yandex))
+            {
+                foreach (string source in new[] { "ru", "auto" })
+                {
+                    TranslationResult result = await service.TranslateAsync("привет", source, "zh-CN",
+                        CancellationToken.None, TranslationEngine.Yandex, "test-key");
+                    Check(result.Provider == "Yandex" && result.Text == "你好", "Yandex result");
+                }
+                try
+                {
+                    await service.TranslateAsync("привет", "ru", "zh-CN", CancellationToken.None, TranslationEngine.Yandex);
+                    throw new Exception("Yandex accepted missing key");
+                }
+                catch (InvalidOperationException) { Check(yandex.Calls == 2, "missing key sends no text"); }
+            }
+            string text = "Привет & +?#\n";
+            Check(TranslationService.YandexWebUrl(text, "auto", "zh-CN") ==
+                "https://translate.yandex.com/?source_lang=ru&target_lang=zh&text=" + Uri.EscapeDataString(text),
+                "Yandex web link encodes text and resolves language");
         }
 
         private static void Reject(string json, string original, string label)

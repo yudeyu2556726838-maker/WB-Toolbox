@@ -38,7 +38,7 @@ namespace WBToolbox.Native.UI
         {
             CardSurface card = UiFactory.Card(UiFactory.PricingBrush, 19, new Thickness(15, 10, 15, 10));
             card.Margin = new Thickness(0, 0, 0, 4);
-            StackPanel layout = new StackPanel();
+            Grid layout = new Grid();
 
             Grid heading = new Grid();
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -48,11 +48,11 @@ namespace WBToolbox.Native.UI
             pricingTitle.Margin = new Thickness(0, 2, 0, 0);
             headingCopy.Children.Add(pricingTitle);
             heading.Children.Add(headingCopy);
-            layout.Children.Add(heading);
+            AddRow(layout, heading);
 
             TextBlock routeLabel = UiFactory.MutedText("自发货方案", 11.5);
             routeLabel.Margin = new Thickness(0, 8, 0, 4);
-            layout.Children.Add(routeLabel);
+            AddRow(layout, routeLabel);
             Border route = new Border();
             route.MinHeight = 126;
             route.Padding = new Thickness(10, 7, 9, 7);
@@ -86,7 +86,7 @@ namespace WBToolbox.Native.UI
             Grid.SetColumnSpan(categoryControl, 2);
             routeGrid.Children.Add(categoryControl);
             route.Child = routeGrid;
-            layout.Children.Add(route);
+            AddRow(layout, route);
 
             Grid inputGrid = new Grid();
             inputGrid.Margin = new Thickness(0, 9, 0, 0);
@@ -101,7 +101,7 @@ namespace WBToolbox.Native.UI
             AutomationProperties.SetName(pricingPurchase, "采购价人民币");
             Grid.SetColumn(purchaseField, 1);
             inputGrid.Children.Add(purchaseField);
-            layout.Children.Add(inputGrid);
+            AddRow(layout, inputGrid);
 
             Border resultCard = new Border();
             resultCard.MinHeight = 78;
@@ -127,14 +127,15 @@ namespace WBToolbox.Native.UI
             Grid.SetColumnSpan(pricingSalePrice, 2);
             resultGrid.Children.Add(pricingSalePrice);
             resultCard.Child = resultGrid;
-            layout.Children.Add(resultCard);
+            resultGrid.VerticalAlignment = VerticalAlignment.Center;
+            AddRow(layout, resultCard, 1);
 
             Grid breakdown = new Grid();
             breakdown.Margin = new Thickness(0, 7, 0, 0);
             breakdown.ColumnDefinitions.Add(new ColumnDefinition());
             breakdown.ColumnDefinitions.Add(new ColumnDefinition());
-            breakdown.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            breakdown.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            breakdown.RowDefinitions.Add(new RowDefinition());
+            breakdown.RowDefinitions.Add(new RowDefinition());
             breakdown.Children.Add(BuildPricingMetric("总物流费", out pricingLogistics, new Thickness(0, 0, 3, 3)));
             Border commission = BuildPricingMetric("平台佣金", out pricingCommission, new Thickness(3, 0, 0, 3));
             Grid.SetColumn(commission, 1);
@@ -147,7 +148,7 @@ namespace WBToolbox.Native.UI
             Grid.SetRow(rub, 1);
             Grid.SetColumn(rub, 1);
             breakdown.Children.Add(rub);
-            layout.Children.Add(breakdown);
+            AddRow(layout, breakdown, 1.1);
 
             Border formulaBox = new Border();
             formulaBox.Margin = new Thickness(0, 8, 0, 0);
@@ -165,12 +166,12 @@ namespace WBToolbox.Native.UI
             pricingFormula.Margin = new Thickness(0, 3, 0, 0);
             formulaLayout.Children.Add(pricingFormula);
             formulaBox.Child = formulaLayout;
-            layout.Children.Add(formulaBox);
+            AddRow(layout, formulaBox);
 
             pricingStatus = UiFactory.MutedText(string.Empty, 11);
-            pricingStatus.Height = 18;
+            pricingStatus.MinHeight = 18;
             pricingStatus.Margin = new Thickness(1, 4, 1, 0);
-            layout.Children.Add(pricingStatus);
+            AddRow(layout, pricingStatus);
 
             pricingWeight.TextChanged += delegate { RenderPricing(); };
             pricingPurchase.TextChanged += delegate { RenderPricing(); };

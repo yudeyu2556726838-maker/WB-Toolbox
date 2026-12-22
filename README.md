@@ -1,4 +1,4 @@
-# WB Toolbox v4 Native Alpha 43
+# WB Toolbox v4 Native Alpha 46
 
 WB Toolbox v4 是原生 WPF 重写版。它不使用 WebView2、HTML、CSS 或 JavaScript，主窗口、悬浮小窗、输入控件和动画全部由 Windows 桌面控件渲染。
 
@@ -9,6 +9,15 @@ WB Toolbox v4 是原生 WPF 重写版。它不使用 WebView2、HTML、CSS 或 J
 - [第三方许可说明](THIRD-PARTY-NOTICES.txt)
 
 本仓库暂未声明额外的开源许可；第三方组件分别遵循其原始许可。
+
+## Alpha 46 使用说明
+
+- 基于 Alpha 43。按钮、下拉菜单及页面移除虚线焦点框，保留键盘操作。窗口背景按内圆角裁切，外侧保留完整描边。
+- 汇率、互译和定价按可用宽高分配空间。手动调整窗口大小后，切换功能不再重置高度。
+- 拖动原文下方的短横条调整两个文本框的高度比例，双击恢复默认。字号不变，长文本在框内滚动。引擎与比例保存在本机，不保存翻译内容或 API 密钥。
+- 在互译页顶部选择自动、Google、Bing、MyMemory、Yandex API 或 Yandex 网页版。只有自动模式使用多引擎竞速和本地数量短语；指定引擎失败时不会将原文发给其他引擎。
+- [Yandex 网页版](https://translate.yandex.com/?source_lang=ru&target_lang=zh) 不用密钥，点击后在默认浏览器查看译文。原文随链接传递，可能出现在浏览器历史中；链接过长时请分段或使用 API。
+- [Yandex API](https://yandex.cloud/en/docs/translate/api-ref/Translation/translate) 在应用内返回译文，需要有翻译权限的 Yandex Cloud 服务账号 API 密钥，可能产生费用。密钥只在本次运行中使用，不要发给他人或提交到仓库。
 
 ## 当前 Alpha 功能
 
@@ -40,7 +49,7 @@ WB Toolbox v4 是原生 WPF 重写版。它不使用 WebView2、HTML、CSS 或 J
 - 气泡、行情脉冲、弹簧切页和按钮反馈动画
 - 主窗口与悬浮图标之间采用 iOS 风格圆角形变、收拢缩放、弹性展开与短时高斯模糊过渡
 - 悬浮图标位置会自动保存；缩小精确收拢到图标，恢复时从图标返回上一次主窗口位置
-- 300×420 最小窗口自动等比缩放，主操作面不会被裁切
+- 300×420 最小窗口下，汇率与定价等比缩放；互译保持原字号，空间不足时可滚动页面
 - 大窗口按可用宽高自适应排版，不再整体放大文字；矮宽窗口不会退化为窄条；支持 Per-Monitor V2 DPI 切换
 - 拖动调整窗口大小时暂停装饰动画与卡片阴影重绘，并合并连续布局请求
 - 页面滚动条默认隐藏，鼠标滚轮、触控板和触摸滚动保持可用
@@ -67,7 +76,7 @@ WB Toolbox v4 是原生 WPF 重写版。它不使用 WebView2、HTML、CSS 或 J
 .\Build-Native.ps1
 ```
 
-输出位于 `dist\WB-Toolbox-v4.0.0-alpha.43.exe`。
+输出位于 `dist\WB-Toolbox-v4.0.0-alpha.46.exe`。
 
 执行完整测试并生成便携发布包：
 

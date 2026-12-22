@@ -12,6 +12,8 @@ using System.Web.Script.Serialization;
 
 namespace WBToolbox.Native.Services
 {
+    internal enum TranslationEngine { Auto, Google, Bing, MyMemory, Yandex, YandexWeb }
+
     internal sealed class TranslationResult
     {
         internal string Text { get; set; }
@@ -24,7 +26,9 @@ namespace WBToolbox.Native.Services
             string text,
             string sourceLanguage,
             string targetLanguage,
-            CancellationToken cancellationToken);
+            CancellationToken cancellationToken,
+            TranslationEngine engine = TranslationEngine.Auto,
+            string yandexKey = null);
     }
 
     internal sealed class TranslationUnavailableException : InvalidOperationException
@@ -106,7 +110,9 @@ namespace WBToolbox.Native.Services
             string text,
             string sourceLanguage,
             string targetLanguage,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            TranslationEngine engine = TranslationEngine.Auto,
+            string yandexKey = null)
         {
             string normalized = (text ?? string.Empty).Trim();
             if (normalized.Length == 0)
@@ -128,12 +134,14 @@ namespace WBToolbox.Native.Services
             }
 
             TranslationResult localResult;
-            if (TryTranslateLocalQuantity(normalized, resolvedSource, target, out localResult))
+            if (engine == TranslationEngine.Auto && TryTranslateLocalQuantity(normalized, resolvedSource, target, out localResult))
             {
                 return localResult;
             }
 
-            string cacheKey = resolvedSource + "\0" + target + "\0" + normalized;
+            if (engine == TranslationEngine.Yandex && string.IsNullOrWhiteSpace(yandexKey))
+                throw new InvalidOperationException("请输入 Yandex API 密钥，或选择 Yandex 网页版");
+            string cacheKey = engine + "\0" + source + "\0" + target + "\0" + normalized;
             TranslationResult cached;
             if (TryGetCached(cacheKey, out cached)) return cached;
 
@@ -141,6 +149,43 @@ namespace WBToolbox.Native.Services
                 CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 Task deadline = Task.Delay(budgetMilliseconds, raceCancellation.Token);
+                if (engine != TranslationEngine.Auto)
+                {
+                    Task<TranslationResult> selected = null;
+                    try
+                    {
+                        CancellationToken token = raceCancellation.Token;
+                        switch (engine)
+                        {
+                            case TranslationEngine.Google:
+                                selected = TranslateWithGoogleAsync(normalized, source, target, token);
+                                break;
+                            case TranslationEngine.Bing:
+                                selected = TranslateWithBingAsync(normalized, source, target, token);
+                                break;
+                            case TranslationEngine.MyMemory:
+                                selected = TranslateWithMyMemoryAsync(normalized, resolvedSource, target, token);
+                                break;
+                            case TranslationEngine.Yandex:
+                                selected = TranslateWithYandexAsync(normalized, source, target, yandexKey.Trim(), token);
+                                break;
+                            default:
+                                throw new InvalidOperationException("请选择可用的翻译引擎");
+                        }
+                        Task finished = await Task.WhenAny(selected, deadline).ConfigureAwait(false);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (finished == deadline) throw new TimeoutException(engine + " 翻译超时，请重试");
+                        TranslationResult result = await selected.ConfigureAwait(false);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        SaveToCache(cacheKey, result);
+                        return result;
+                    }
+                    finally
+                    {
+                        raceCancellation.Cancel();
+                        if (selected != null) ObserveFailure(selected);
+                    }
+                }
                 Task<TranslationResult> google = TranslateWithGoogleAsync(
                     normalized, source, target, raceCancellation.Token);
                 Task<TranslationResult> bing = enableBing
@@ -210,6 +255,45 @@ namespace WBToolbox.Native.Services
                     ObserveFailure(google);
                     if (bing != null) ObserveFailure(bing);
                     ObserveFailure(myMemory);
+                }
+            }
+        }
+
+        private static string YandexLanguage(string code)
+        {
+            return code == "zh-CN" ? "zh" : code;
+        }
+
+        internal static string YandexWebUrl(string text, string source, string target)
+        {
+            string resolved = source == "auto" ? DetectLanguage(text) : source;
+            return "https://translate.yandex.com/?source_lang=" + Uri.EscapeDataString(YandexLanguage(resolved)) +
+                "&target_lang=" + Uri.EscapeDataString(YandexLanguage(target)) + "&text=" + Uri.EscapeDataString(text);
+        }
+
+        private async Task<TranslationResult> TranslateWithYandexAsync(
+            string text, string source, string target, string apiKey, CancellationToken token)
+        {
+            const string host = "translate.api.cloud.yandex.net";
+            ThrowIfProviderDeferred(host);
+            var payload = new Dictionary<string, object>
+            {
+                { "targetLanguageCode", YandexLanguage(target) },
+                { "texts", new[] { text } }
+            };
+            if (source != "auto") payload["sourceLanguageCode"] = YandexLanguage(source);
+            using (var request = new HttpRequestMessage(HttpMethod.Post, "https://" + host + "/translate/v2/translate"))
+            {
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Api-Key", apiKey);
+                request.Content = new StringContent(new JavaScriptSerializer().Serialize(payload), Encoding.UTF8, "application/json");
+                using (var response = await httpClient.SendAsync(request, token).ConfigureAwait(false))
+                {
+                    if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+                        throw new InvalidOperationException("请检查 Yandex API 密钥及翻译权限");
+                    if (!response.IsSuccessStatusCode) ThrowForProviderStatus(host, response);
+                    string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    var root = new JavaScriptSerializer().DeserializeObject(json) as IDictionary<string, object>;
+                    return new TranslationResult { Text = ReadTranslation(root, "Yandex"), Provider = "Yandex" };
                 }
             }
         }
@@ -639,6 +723,11 @@ namespace WBToolbox.Native.Services
             object[] root = new JavaScriptSerializer().DeserializeObject(json) as object[];
             IDictionary<string, object> first = root != null && root.Length > 0
                 ? root[0] as IDictionary<string, object> : null;
+            return ReadTranslation(first, "Bing");
+        }
+
+        private static string ReadTranslation(IDictionary<string, object> first, string provider)
+        {
             object translationsValue;
             object[] translations = first != null && first.TryGetValue("translations", out translationsValue)
                 ? translationsValue as object[] : null;
@@ -646,7 +735,7 @@ namespace WBToolbox.Native.Services
                 ? translations[0] as IDictionary<string, object> : null;
             string translated = ReadValue(translation, "text").Trim();
             if (translated.Length == 0)
-                throw new InvalidOperationException("Bing 翻译响应格式无效");
+                throw new InvalidOperationException(provider + " 翻译响应格式无效");
             return translated;
         }
 

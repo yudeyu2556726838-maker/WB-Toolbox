@@ -17,6 +17,7 @@ namespace WBToolbox.Native.UI
     internal sealed partial class MainWindow : Window
     {
         private const string DefaultBackgroundResource = "WBToolbox.Native.Assets.sky-girl.jpg";
+        private const double ShellRadius = 28;
 
         private readonly SettingsStore settingsStore;
         private readonly Dictionary<string, FrameworkElement> modePanels = new Dictionary<string, FrameworkElement>();
@@ -100,7 +101,9 @@ namespace WBToolbox.Native.UI
             WindowChrome chrome = new WindowChrome();
             chrome.CaptionHeight = 0;
             chrome.ResizeBorderThickness = new Thickness(8);
-            chrome.CornerRadius = new CornerRadius(28);
+            // The non-glass WindowChrome passes this value as the GDI ellipse
+            // diameter. Leave one pixel for the antialiased WPF stroke.
+            chrome.CornerRadius = new CornerRadius((ShellRadius - 1) * 2);
             chrome.GlassFrameThickness = new Thickness(0);
             chrome.UseAeroCaptionButtons = false;
             WindowChrome.SetWindowChrome(this, chrome);
@@ -120,7 +123,7 @@ namespace WBToolbox.Native.UI
         {
             shellFrame = new Border();
             shellFrame.BorderThickness = new Thickness(1);
-            shellFrame.CornerRadius = new CornerRadius(28);
+            shellFrame.CornerRadius = new CornerRadius(ShellRadius);
             shellFrame.ClipToBounds = true;
             shellFrame.SetResourceReference(Border.BorderBrushProperty, UiFactory.BorderBrush);
 
@@ -160,7 +163,6 @@ namespace WBToolbox.Native.UI
             UpdateBackgroundLayerVisibility();
 
             Grid root = new Grid();
-            root.MaxWidth = 640;
             root.HorizontalAlignment = HorizontalAlignment.Stretch;
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(50) });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -178,14 +180,20 @@ namespace WBToolbox.Native.UI
             footerStatus = UiFactory.MutedText("仅供参考 · MOEX 行情 · CBR 备用", 10.5);
             footerStatus.VerticalAlignment = VerticalAlignment.Center;
             footerStatus.TextTrimming = TextTrimming.CharacterEllipsis;
-            footerStatus.Margin = new Thickness(14, 0, 14, 2);
+            footerStatus.Margin = new Thickness(22, 0, 22, 3);
+            footerStatus.TextWrapping = TextWrapping.NoWrap;
             Grid.SetRow(footerStatus, 2);
             root.Children.Add(footerStatus);
 
             scene.Children.Add(root);
             compactSceneScale = new ScaleTransform(1, 1);
             scene.LayoutTransform = compactSceneScale;
-            shellFrame.Child = scene;
+            // Border clips only to a rectangle. Clip the unscaled host so the
+            // background cannot paint over the arcs, even in compact mode.
+            Grid innerFrame = new Grid();
+            UiFactory.ClipToRoundedRectangle(innerFrame, ShellRadius - shellFrame.BorderThickness.Left);
+            innerFrame.Children.Add(scene);
+            shellFrame.Child = innerFrame;
             InitializeTransitionHost();
 
             BuildModePopup();
@@ -986,6 +994,7 @@ namespace WBToolbox.Native.UI
             }
 
             activeMode = key;
+            QueueResponsiveLayout();
             if (loaded && !string.Equals(previousMode, key, StringComparison.Ordinal))
             {
                 AdjustWindowHeightForMode(key);
@@ -1032,7 +1041,7 @@ namespace WBToolbox.Native.UI
             {
                 modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Languages);
                 brandSubtitle.Text = "ZH / RU / EN / JP";
-                footerStatus.Text = "中俄英日互译 · Google · Bing · MyMemory";
+                footerStatus.Text = "中俄英日互译 · Ctrl + Enter 翻译";
             }
             else
             {
@@ -1055,9 +1064,24 @@ namespace WBToolbox.Native.UI
             }
         }
 
+        // Star rows share the space left after labels and controls have been measured.
+        private static RowDefinition AddRow(Grid grid, UIElement child, double weight = 0, double minimum = 0)
+        {
+            RowDefinition row = new RowDefinition
+            {
+                Height = weight > 0 ? new GridLength(weight, GridUnitType.Star) : GridLength.Auto,
+                MinHeight = minimum
+            };
+            Grid.SetRow(child, grid.RowDefinitions.Count);
+            grid.RowDefinitions.Add(row);
+            grid.Children.Add(child);
+            return row;
+        }
+
         private static ScrollViewer WrapScroll(UIElement content)
         {
             ScrollViewer scroll = new ScrollViewer();
+            scroll.FocusVisualStyle = null;
             scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
             scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             scroll.PanningMode = PanningMode.VerticalOnly;

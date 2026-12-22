@@ -10,7 +10,6 @@ namespace WBToolbox.Native.UI
     {
         private const double DesignWidth = 398;
         private const double CurrencyDesignHeight = 608;
-        private const double TranslationDesignHeight = 608;
         private const double PricingDesignHeight = 680;
         private const double PreferredCurrencyWindowHeight = 610;
         private const double PreferredTranslationWindowHeight = 610;
@@ -23,6 +22,8 @@ namespace WBToolbox.Native.UI
         private bool responsiveStateInitialized;
         private bool compactLayoutActive;
         private bool interactiveResize;
+        private Size resizeStart;
+        private bool userSized;
         private double appliedDesignHeight;
 
         private void HandleSourceInitialized(object sender, EventArgs args)
@@ -63,10 +64,6 @@ namespace WBToolbox.Native.UI
 
         private void HandleSizeChanged(object sender, SizeChangedEventArgs args)
         {
-            if (brandCopy != null)
-            {
-                brandCopy.Visibility = Visibility.Visible;
-            }
             QueueResponsiveLayout();
         }
 
@@ -97,10 +94,10 @@ namespace WBToolbox.Native.UI
             double availableHeight = shellFrame.ActualHeight > 1
                 ? Math.Max(1, shellFrame.ActualHeight - shellFrame.BorderThickness.Top - shellFrame.BorderThickness.Bottom)
                 : Math.Max(1, ActualHeight - 2);
-            double designHeight = activeMode == "pricing"
-                ? PricingDesignHeight
-                : activeMode == "translation" ? TranslationDesignHeight : CurrencyDesignHeight;
-            bool compact = availableWidth < DesignWidth - 0.5 || availableHeight < designHeight - 0.5;
+            bool translating = activeMode == "translation";
+            double designHeight = activeMode == "pricing" ? PricingDesignHeight : CurrencyDesignHeight;
+            bool compact = !translating && (availableWidth < DesignWidth - 0.5 || availableHeight < designHeight - 0.5);
+            brandCopy.Visibility = translating && availableWidth < 355 ? Visibility.Collapsed : Visibility.Visible;
             double scale = compact
                 ? Math.Max(0.5, Math.Min(availableWidth / DesignWidth, availableHeight / designHeight))
                 : 1;
@@ -146,6 +143,7 @@ namespace WBToolbox.Native.UI
                 return;
             }
             interactiveResize = true;
+            resizeStart = RenderSize;
             if (edgeDock != null) edgeDock.Detach();
             Motion.PauseContinuousIn(shellFrame);
             UpdateBackgroundVideoPlayback();
@@ -155,7 +153,7 @@ namespace WBToolbox.Native.UI
 
         private void AdjustWindowHeightForMode(string key)
         {
-            if (WindowState != WindowState.Normal || miniTransitioning)
+            if (WindowState != WindowState.Normal || miniTransitioning || userSized)
             {
                 return;
             }
@@ -195,6 +193,7 @@ namespace WBToolbox.Native.UI
                 return;
             }
             interactiveResize = false;
+            if (RenderSize != resizeStart) userSized = true;
             UpdateBackgroundVideoPlayback();
             RenderOptions.SetBitmapScalingMode(backgroundImage, BitmapScalingMode.HighQuality);
             SetCardResizePerformanceMode(shellFrame, false);

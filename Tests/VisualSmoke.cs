@@ -36,7 +36,7 @@ namespace WBToolbox.Native.Tests
                 string text,
                 string sourceLanguage,
                 string targetLanguage,
-                CancellationToken cancellationToken)
+                CancellationToken cancellationToken, TranslationEngine engine = TranslationEngine.Auto, string yandexKey = null)
             {
                 int request = Interlocked.Increment(ref requestCount);
                 await Task.Delay(request == 1 ? 180 : 30);
@@ -65,7 +65,7 @@ namespace WBToolbox.Native.Tests
                 string text,
                 string sourceLanguage,
                 string targetLanguage,
-                CancellationToken cancellationToken)
+                CancellationToken cancellationToken, TranslationEngine engine = TranslationEngine.Auto, string yandexKey = null)
             {
                 using (cancellationToken.Register(delegate
                 {
@@ -178,6 +178,9 @@ namespace WBToolbox.Native.Tests
             AssertRoundedRectangleBadges();
             AssertHiddenPageScrollbar(window);
             AssertActiveModeFitsViewport(window, "默认汇率页");
+            AssertRoundedWindowRegion(window);
+            AssertOutlineMatchesChrome(window);
+            CaptureScreen(window, Path.Combine(outputDirectory, "01-rate-outline.png"));
             Capture(window, Path.Combine(outputDirectory, "01-rate-dark.png"));
             ShowMode(window, "translation");
             Wait(window.Dispatcher, 650);
@@ -188,6 +191,7 @@ namespace WBToolbox.Native.Tests
                     throw new InvalidOperationException("缺少数量快捷翻译：" + shortcut);
             AssertActiveModeFitsViewport(window, "默认翻译页");
             Capture(window, Path.Combine(outputDirectory, "02-translation-dark.png"));
+            AssertTranslationLayout(window, outputDirectory);
             AssertLatestTranslationWins(window);
             AssertChangedTranslationIsDiscarded(window);
             AssertTranslationFeedbackAndCancellation(window);
@@ -199,6 +203,17 @@ namespace WBToolbox.Native.Tests
             AssertVectorHeaderAndPricingCopy(window);
             AssertActiveModeFitsViewport(window, "默认定价页");
             Capture(window, Path.Combine(outputDirectory, "03-pricing-dark.png"));
+            double pricingHeight = window.Height;
+            double metricHeight = GetPrivateField<TextBlock>(window, "pricingProfit", BindingFlags.Instance | BindingFlags.NonPublic)
+                .TransformToAncestor(window).Transform(new Point()).Y;
+            window.Height += 140;
+            Wait(window.Dispatcher, 180);
+            if (GetPrivateField<TextBlock>(window, "pricingProfit", BindingFlags.Instance | BindingFlags.NonPublic)
+                .TransformToAncestor(window).Transform(new Point()).Y < metricHeight + 70)
+                throw new InvalidOperationException("定价明细没有随窗口扩展");
+            Capture(window, Path.Combine(outputDirectory, "03-pricing-tall.png"));
+            window.Height = pricingHeight;
+            Wait(window.Dispatcher, 180);
 
             CapturePopup(window, "modePopup", Path.Combine(outputDirectory, "06-mode-menu-dark.png"));
             CapturePopup(window, "appearancePopup", Path.Combine(outputDirectory, "07-appearance-dark.png"));
@@ -435,6 +450,7 @@ namespace WBToolbox.Native.Tests
             Wait(window.Dispatcher, 650);
             AssertActiveModeFitsViewport(window, "恢复后的汇率页");
             Capture(window, Path.Combine(outputDirectory, "04-rate-light.png"));
+            CaptureScreen(window, Path.Combine(outputDirectory, "04-rate-outline.png"));
 
             window.Width = 300;
             window.Height = 420;
@@ -1268,6 +1284,51 @@ namespace WBToolbox.Native.Tests
             }
         }
 
+        private static void AssertTranslationLayout(MainWindow window, string outputDirectory)
+        {
+            BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            TextBox source = GetPrivateField<TextBox>(window, "translationSource", flags);
+            TextBox result = GetPrivateField<TextBox>(window, "translationResult", flags);
+            Thumb grip = GetPrivateField<Thumb>(window, "translationGrip", flags);
+            ComboBox engine = GetPrivateField<ComboBox>(window, "translationEngine", flags);
+            double height = window.Height, width = window.Width;
+            double sourceHeight = source.ActualHeight, resultHeight = result.ActualHeight;
+            double font = source.FontSize;
+            if (GetPrivateField<Button>(window, "appearanceButton", flags).FocusVisualStyle != null ||
+                GetPrivateField<Button>(window, "translateButton", flags).FocusVisualStyle != null)
+                throw new InvalidOperationException("按钮仍有系统虚线");
+            window.Height += 180;
+            window.Width += 80;
+            Wait(window.Dispatcher, 200);
+            if (source.ActualHeight < sourceHeight + 65 || result.ActualHeight < resultHeight + 65)
+                throw new InvalidOperationException("译文框未分配新增空间");
+            sourceHeight = source.ActualHeight;
+            resultHeight = result.ActualHeight;
+            grip.RaiseEvent(new DragDeltaEventArgs(0, 40) { RoutedEvent = Thumb.DragDeltaEvent });
+            window.UpdateLayout();
+            if (Math.Abs(source.ActualHeight - sourceHeight - 40) > 2 ||
+                Math.Abs(result.ActualHeight - resultHeight + 40) > 2 || source.FontSize != font || result.FontSize != font)
+                throw new InvalidOperationException("拖动分隔条时文本框高度或字号异常");
+            source.Text = new string('译', 2000);
+            Wait(window.Dispatcher, 150);
+            AssertActiveModeFitsViewport(window, "长文本翻译页");
+            if (source.ExtentHeight <= source.ViewportHeight) throw new InvalidOperationException("原文无法内部滚动");
+            source.Clear();
+            engine.SelectedItem = "Yandex API";
+            Wait(window.Dispatcher, 100);
+            Capture(window, Path.Combine(outputDirectory, "02-translation-yandex.png"));
+            window.Height = 420;
+            window.Width = 300;
+            engine.SelectedItem = "Yandex 网页版";
+            Wait(window.Dispatcher, 180);
+            AssertResponsiveLayout(window, false);
+            Capture(window, Path.Combine(outputDirectory, "02-translation-small.png"));
+            window.Width = width;
+            window.Height = height;
+            engine.SelectedIndex = 0;
+            Wait(window.Dispatcher, 160);
+        }
+
         private static void AssertLatestTranslationWins(MainWindow window)
         {
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -1736,6 +1797,21 @@ namespace WBToolbox.Native.Tests
             EdgeDockController.AdvanceElasticSpring(ref position, ref velocity, 0, 1.0 / 120);
             if (position == beforeReverse || double.IsNaN(position) || double.IsInfinity(position))
                 throw new InvalidOperationException("Q 弹动画反向状态无效");
+        }
+
+        private static void AssertOutlineMatchesChrome(Window window)
+        {
+            IntPtr region = CreateRectRgn(0, 0, 0, 0);
+            try
+            {
+                GetWindowRgn(new WindowInteropHelper(window).Handle, region);
+                double dpi = VisualTreeHelper.GetDpi(window).DpiScaleX;
+                int x = 0;
+                while (x < 60 * dpi && !PtInRegion(region, x, 0)) x++;
+                if (x / dpi < 18 || x / dpi > 30)
+                    throw new InvalidOperationException("原生轮廓和描边不匹配：" + x / dpi);
+            }
+            finally { DeleteObject(region); }
         }
 
         private static void AssertRoundedWindowRegion(Window window)

@@ -31,6 +31,13 @@ namespace WBToolbox.Native.UI
         }
 
         private ITranslationService translationService;
+        private ComboBox translationEngine;
+        private PasswordBox yandexKey;
+        private Thumb translationGrip;
+        private TranslationEngine SelectedEngine
+        {
+            get { return (TranslationEngine)translationEngine.SelectedIndex; }
+        }
         private ComboBox sourceLanguage;
         private ComboBox targetLanguage;
         private TextBox translationSource;
@@ -46,26 +53,61 @@ namespace WBToolbox.Native.UI
         private FrameworkElement BuildTranslationPanel()
         {
             CardSurface card = UiFactory.Card(UiFactory.TranslatorBrush, 19, new Thickness(14, 12, 14, 12));
-            StackPanel layout = new StackPanel();
+            Grid layout = new Grid();
 
             Grid heading = new Grid();
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            StackPanel headingCopy = new StackPanel();
-            headingCopy.Children.Add(UiFactory.MutedText("ZH ⇄ RU", 9.5));
-            headingCopy.Children.Add(UiFactory.Text("互译", 17, FontWeights.Bold));
-            heading.Children.Add(headingCopy);
+            heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock title = UiFactory.Text("互译", 17, FontWeights.Bold);
+            title.VerticalAlignment = VerticalAlignment.Center;
+            heading.Children.Add(title);
             Border directionPill = UiFactory.Pill("中 → 俄");
             directionPill.MinWidth = 58;
             directionPill.MinHeight = 30;
             directionPill.MaxHeight = 30;
             directionPill.Padding = new Thickness(9, 4, 9, 4);
             directionPill.HorizontalAlignment = HorizontalAlignment.Right;
-            directionPill.VerticalAlignment = VerticalAlignment.Top;
+            directionPill.VerticalAlignment = VerticalAlignment.Center;
             translationDirection = directionPill.Child as TextBlock;
-            Grid.SetColumn(directionPill, 1);
+            translationDirection.VerticalAlignment = VerticalAlignment.Center;
+            translationEngine = UiFactory.ComboBox();
+            AutomationProperties.SetName(translationEngine, "翻译引擎");
+            translationEngine.ToolTip = "选择翻译引擎";
+            translationEngine.MinWidth = 116;
+            translationEngine.VerticalAlignment = VerticalAlignment.Center;
+            translationEngine.Margin = new Thickness(0, 0, 7, 0);
+            translationEngine.ItemsSource = new[] { "自动选择", "Google", "Bing", "MyMemory", "Yandex API", "Yandex 网页版" };
+            TranslationEngine saved;
+            translationEngine.SelectedIndex = Enum.TryParse(settings.TranslationEngine, out saved) &&
+                Enum.IsDefined(typeof(TranslationEngine), saved) ? (int)saved : 0;
+            Grid.SetColumn(translationEngine, 1);
+            heading.Children.Add(translationEngine);
+            Grid.SetColumn(directionPill, 2);
             heading.Children.Add(directionPill);
-            layout.Children.Add(heading);
+            AddRow(layout, heading);
+
+            Grid keyRow = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            keyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            keyRow.ColumnDefinitions.Add(new ColumnDefinition());
+            TextBlock keyLabel = UiFactory.MutedText("API 密钥（仅本次）", 11);
+            keyLabel.VerticalAlignment = VerticalAlignment.Center;
+            keyRow.Children.Add(keyLabel);
+            yandexKey = new PasswordBox { Padding = new Thickness(7, 4, 7, 4), BorderThickness = new Thickness(0) };
+            AutomationProperties.SetName(yandexKey, "Yandex Cloud 服务账号 API 密钥");
+            yandexKey.ToolTip = "Yandex Cloud 服务账号 API 密钥，不保存到磁盘";
+            yandexKey.SetResourceReference(Control.ForegroundProperty, UiFactory.TextBrush);
+            yandexKey.Background = System.Windows.Media.Brushes.Transparent;
+            Border keyBorder = new Border
+            {
+                CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1),
+                Margin = new Thickness(6, 0, 0, 0), Child = yandexKey
+            };
+            keyBorder.SetResourceReference(Border.BackgroundProperty, UiFactory.InputBrush);
+            keyBorder.SetResourceReference(Border.BorderBrushProperty, UiFactory.InputBorderBrush);
+            Grid.SetColumn(keyBorder, 1);
+            keyRow.Children.Add(keyBorder);
+            AddRow(layout, keyRow);
 
             Grid direction = new Grid();
             direction.Margin = new Thickness(0, 8, 0, 8);
@@ -102,9 +144,9 @@ namespace WBToolbox.Native.UI
             targetLanguage.SelectionChanged += delegate { InvalidateTranslation(); UpdateTranslationDirection(); };
             Grid.SetColumn(targetLanguage, 2);
             direction.Children.Add(targetLanguage);
-            layout.Children.Add(direction);
+            AddRow(layout, direction);
 
-            layout.Children.Add(UiFactory.MutedText("原文", 10.5));
+            AddRow(layout, UiFactory.MutedText("原文", 11));
             Grid sourceWrap = new Grid();
             sourceWrap.Margin = new Thickness(0, 4, 0, 0);
             translationSource = UiFactory.TextBox(string.Empty);
@@ -112,7 +154,7 @@ namespace WBToolbox.Native.UI
             translationSource.AcceptsReturn = true;
             translationSource.TextWrapping = TextWrapping.Wrap;
             translationSource.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            translationSource.Height = 94;
+            translationSource.MinHeight = 58;
             translationSource.MaxLength = 2000;
             translationSource.Padding = new Thickness(10, 9, 10, 22);
             translationSource.TextChanged += delegate
@@ -137,10 +179,14 @@ namespace WBToolbox.Native.UI
             translationCount.Margin = new Thickness(0, 0, 9, 6);
             translationCount.IsHitTestVisible = false;
             sourceWrap.Children.Add(translationCount);
-            layout.Children.Add(sourceWrap);
+            double share = settings.TranslationSourceShare;
+            if (!(share > 0 && share < 1)) share = 0.47;
+            RowDefinition sourceRow = AddRow(layout, new EditorHost { Child = sourceWrap }, share, 62);
+            translationGrip = BuildTranslationGrip();
+            AddRow(layout, translationGrip);
 
             Grid actions = new Grid();
-            actions.Margin = new Thickness(0, 8, 0, 8);
+            actions.Margin = new Thickness(0, 0, 0, 6);
             actions.ColumnDefinitions.Add(new ColumnDefinition());
             actions.ColumnDefinitions.Add(new ColumnDefinition());
             translateButton = UiFactory.Button("立即翻译", true);
@@ -157,24 +203,40 @@ namespace WBToolbox.Native.UI
             translationCopyButton.Click += CopyTranslation;
             Grid.SetColumn(translationCopyButton, 1);
             actions.Children.Add(translationCopyButton);
-            layout.Children.Add(actions);
+            AddRow(layout, actions);
 
-            layout.Children.Add(UiFactory.MutedText("译文", 10.5));
+            AddRow(layout, UiFactory.MutedText("译文", 11));
             translationResult = UiFactory.TextBox(string.Empty);
             AutomationProperties.SetName(translationResult, "翻译结果");
             translationResult.IsReadOnly = true;
             translationResult.AcceptsReturn = true;
             translationResult.TextWrapping = TextWrapping.Wrap;
             translationResult.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            translationResult.Height = 108;
+            translationResult.MinHeight = 56;
             translationResult.Margin = new Thickness(0, 4, 0, 0);
-            layout.Children.Add(translationResult);
+            RowDefinition resultRow = AddRow(layout, new EditorHost { Child = translationResult }, 1 - share, 60);
+            ConnectTranslationGrip(sourceRow, resultRow);
 
-            translationStatus = UiFactory.MutedText("Google · Bing · MyMemory 并发备用", 10.5);
+            translationStatus = UiFactory.MutedText(string.Empty, 10.5);
             translationStatus.MinHeight = 18;
             translationStatus.Margin = new Thickness(1, 5, 1, 1);
             translationStatus.TextWrapping = TextWrapping.Wrap;
-            layout.Children.Add(translationStatus);
+            AddRow(layout, translationStatus);
+            Action updateEngine = delegate
+            {
+                keyRow.Visibility = SelectedEngine == TranslationEngine.Yandex ? Visibility.Visible : Visibility.Collapsed;
+                InvalidateTranslation();
+            };
+            updateEngine();
+            UpdateTranslationDirection();
+            translationEngine.SelectionChanged += delegate
+            {
+                settings.TranslationEngine = SelectedEngine.ToString();
+                updateEngine();
+                PrimeTranslationConnection();
+                SaveSettingsQuietly();
+            };
+            yandexKey.PasswordChanged += delegate { InvalidateTranslation(); };
 
             UniformGrid quantityPresets = new UniformGrid { Columns = 4 };
             quantityPresets.Margin = new Thickness(0, 2, 0, 2);
@@ -182,19 +244,88 @@ namespace WBToolbox.Native.UI
             AddTranslationPreset(quantityPresets, "2个", "2个", true);
             AddTranslationPreset(quantityPresets, "3个", "3个", true);
             AddTranslationPreset(quantityPresets, "5个", "5个", true);
-            layout.Children.Add(quantityPresets);
+            AddRow(layout, quantityPresets);
 
-            WrapPanel presets = new WrapPanel();
-            presets.Orientation = Orientation.Horizontal;
+            UniformGrid presets = new UniformGrid { Columns = 4 };
             AddTranslationPreset(presets, "💬 客服模板", "亲爱的买家，您的包裹已发出，请耐心等待。");
             AddTranslationPreset(presets, "✨ 俄文示例", "Здравствуйте! Когда будет отправлен мой заказ?");
             AddTranslationPreset(presets, "EN 英文", "Hello! When will my order be shipped?");
             AddTranslationPreset(presets, "JP 日文", "こんにちは、注文はいつ発送されますか？");
-            layout.Children.Add(presets);
+            AddRow(layout, presets);
 
             card.Child = layout;
             card.Loaded += delegate { PrimeTranslationConnection(); };
             return WrapScroll(card);
+        }
+
+        // ScrollViewer measures at infinite height. Keep long text scrolling
+        // inside the editor instead of growing the entire page.
+        private sealed class EditorHost : Decorator
+        {
+            protected override Size MeasureOverride(Size available)
+            {
+                Child.Measure(new Size(available.Width, 0));
+                return new Size(0, 0);
+            }
+        }
+
+        private static Thumb BuildTranslationGrip()
+        {
+            var area = new FrameworkElementFactory(typeof(Grid));
+            area.SetValue(Panel.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
+            var line = new FrameworkElementFactory(typeof(Border));
+            line.SetValue(WidthProperty, 42.0);
+            line.SetValue(HeightProperty, 3.0);
+            line.SetValue(Border.CornerRadiusProperty, new CornerRadius(1.5));
+            line.SetResourceReference(Border.BackgroundProperty, UiFactory.InputBorderBrush);
+            area.AppendChild(line);
+            Thumb grip = new Thumb
+            {
+                Height = 13, Cursor = Cursors.SizeNS, FocusVisualStyle = null,
+                ToolTip = "上下拖动调整原文和译文的高度，双击恢复默认",
+                Template = new ControlTemplate(typeof(Thumb)) { VisualTree = area }
+            };
+            AutomationProperties.SetName(grip, "调整翻译框高度");
+            return grip;
+        }
+
+        private void ConnectTranslationGrip(RowDefinition source, RowDefinition result)
+        {
+            Action<double> apply = delegate(double share)
+            {
+                source.Height = new GridLength(share, GridUnitType.Star);
+                result.Height = new GridLength(1 - share, GridUnitType.Star);
+                settings.TranslationSourceShare = share;
+            };
+            Action<double> move = delegate(double delta)
+            {
+                double total = source.ActualHeight + result.ActualHeight;
+                if (total <= source.MinHeight + result.MinHeight) return;
+                double height = Math.Max(source.MinHeight, Math.Min(total - result.MinHeight, source.ActualHeight + delta));
+                apply(height / total);
+            };
+            translationGrip.DragDelta += delegate(object sender, DragDeltaEventArgs e) { move(e.VerticalChange); };
+            translationGrip.DragCompleted += delegate { SaveSettingsQuietly(); };
+            translationGrip.MouseDoubleClick += delegate { apply(0.47); SaveSettingsQuietly(); };
+            translationGrip.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key != Key.Up && e.Key != Key.Down) return;
+                move(e.Key == Key.Up ? -8 : 8);
+                SaveSettingsQuietly();
+                e.Handled = true;
+            };
+        }
+
+        private string EngineHint()
+        {
+            if (SelectedEngine == TranslationEngine.YandexWeb) return "网页翻译 · 原文将随链接在浏览器中打开";
+            if (SelectedEngine == TranslationEngine.Yandex) return "Yandex Cloud · 需服务账号密钥，可能产生费用";
+            return SelectedEngine == TranslationEngine.Auto ? "自动 · Google / Bing / MyMemory" : "仅使用 " + SelectedEngine;
+        }
+
+        private string TranslateCaption
+        {
+            get { return SelectedEngine == TranslationEngine.YandexWeb ? "打开 Yandex" : "立即翻译"; }
         }
 
         private void AddTranslationPreset(Panel host, string caption, string text, bool quantity = false)
@@ -202,8 +333,8 @@ namespace WBToolbox.Native.UI
             Button preset = UiFactory.Button(caption, false);
             preset.FontSize = quantity ? 11 : 9;
             preset.MinHeight = 26;
-            preset.Padding = new Thickness(8, 3, 8, 3);
-            preset.Margin = quantity ? new Thickness(2, 0, 2, 4) : new Thickness(0, 0, 5, 5);
+            preset.Padding = new Thickness(2, 3, 2, 3);
+            preset.Margin = new Thickness(2, 0, 2, 4);
             preset.Click += async delegate
             {
                 if (quantity) SelectLanguage(sourceLanguage, "auto");
@@ -215,7 +346,7 @@ namespace WBToolbox.Native.UI
 
         private void PrimeTranslationConnection()
         {
-            if (closed) return;
+            if (closed || (SelectedEngine != TranslationEngine.Auto && SelectedEngine != TranslationEngine.Bing)) return;
             if (translationService == null) translationService = new TranslationService();
             TranslationService nativeService = translationService as TranslationService;
             if (nativeService != null) nativeService.WarmUp();
@@ -235,7 +366,7 @@ namespace WBToolbox.Native.UI
             if (translateButton != null)
             {
                 translateButton.IsEnabled = true;
-                translateButton.Content = "立即翻译";
+                translateButton.Content = TranslateCaption;
             }
             if (source == null || target == null)
             {
@@ -254,6 +385,26 @@ namespace WBToolbox.Native.UI
                 return;
             }
 
+            if (SelectedEngine == TranslationEngine.YandexWeb)
+            {
+                try
+                {
+                    string url = TranslationService.YandexWebUrl(translationSource.Text, sourceCode, target.Code);
+                    if (url.Length > 2048)
+                    {
+                        SetTranslationStatus("网页链接过长，请分段翻译或改用 API", true);
+                        return;
+                    }
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                    SetTranslationStatus("已打开 Yandex，请在浏览器中查看译文", false);
+                }
+                catch (Exception)
+                {
+                    SetTranslationStatus("无法打开网页，请检查默认浏览器或缩短原文", true);
+                }
+                return;
+            }
+
             CancellationTokenSource requestCancellation = new CancellationTokenSource();
             translationCancellation = requestCancellation;
             translateButton.Content = "取消翻译";
@@ -267,7 +418,8 @@ namespace WBToolbox.Native.UI
             {
                 slowFeedback.Stop();
                 if (IsCurrentTranslationRequest(requestVersion, requestCancellation))
-                    SetTranslationStatus("网络较慢，正在等待备用译文…可点取消", false);
+                    SetTranslationStatus(SelectedEngine == TranslationEngine.Auto ?
+                        "网络较慢，正在等待备用译文…可点取消" : "正在等待 " + SelectedEngine + "…可点取消", false);
             };
             slowFeedback.Start();
 
@@ -281,7 +433,8 @@ namespace WBToolbox.Native.UI
                     translationSource.Text,
                     sourceCode,
                     target.Code,
-                    requestCancellation.Token);
+                    requestCancellation.Token, SelectedEngine,
+                    SelectedEngine == TranslationEngine.Yandex ? yandexKey.Password : null);
                 if (!IsCurrentTranslationRequest(requestVersion, requestCancellation))
                 {
                     return;
@@ -290,7 +443,6 @@ namespace WBToolbox.Native.UI
                 translationResult.Text = result.Text;
                 translationCopyButton.IsEnabled = !string.IsNullOrWhiteSpace(result.Text);
                 SetTranslationStatus("翻译完成 · " + result.Provider, false);
-                Motion.Pop(translationResult);
             }
             catch (OperationCanceledException)
             {
@@ -317,7 +469,7 @@ namespace WBToolbox.Native.UI
                     if (!closed && translateButton != null)
                     {
                         translateButton.IsEnabled = true;
-                        translateButton.Content = "立即翻译";
+                        translateButton.Content = TranslateCaption;
                     }
                 }
             }
@@ -346,9 +498,9 @@ namespace WBToolbox.Native.UI
             if (translateButton != null)
             {
                 translateButton.IsEnabled = true;
-                translateButton.Content = "立即翻译";
+                translateButton.Content = TranslateCaption;
             }
-            if (translationStatus != null) SetTranslationStatus("内容或语言已修改，请重新翻译", false);
+            if (translationStatus != null) SetTranslationStatus(EngineHint(), false);
         }
 
         private void SetTranslationStatus(string text, bool warning, string details = null)
@@ -378,8 +530,10 @@ namespace WBToolbox.Native.UI
             {
                 return;
             }
-            string sourceCode = source.Code == "auto" ? TranslationService.DetectLanguage(translationSource == null ? string.Empty : translationSource.Text) : source.Code;
-            translationDirection.Text = ShortLanguage(sourceCode) + " → " + ShortLanguage(target.Code);
+            string from = source.Code == "auto"
+                ? (string.IsNullOrWhiteSpace(translationSource.Text) ? "自动" : ShortLanguage(TranslationService.DetectLanguage(translationSource.Text)))
+                : ShortLanguage(source.Code);
+            translationDirection.Text = from + " → " + ShortLanguage(target.Code);
         }
 
         private static string ShortLanguage(string code)

@@ -63,10 +63,10 @@ namespace WBToolbox.Native.UI
         {
             WindowChrome chrome = WindowChrome.GetWindowChrome(window);
             DpiScale dpi = VisualTreeHelper.GetDpi(window);
-            double radius = chrome == null ? 0 : chrome.CornerRadius.TopLeft;
-            if (radius <= 0) return CreateRectRgn(0, 0, (int)bounds.Width, (int)bounds.Height);
+            double diameter = chrome == null ? 0 : chrome.CornerRadius.TopLeft;
+            if (diameter <= 0) return CreateRectRgn(0, 0, (int)bounds.Width, (int)bounds.Height);
             return CreateRoundRectRgn(0, 0, (int)bounds.Width + 1, (int)bounds.Height + 1,
-                (int)Math.Round(radius * 2 * dpi.DpiScaleX), (int)Math.Round(radius * 2 * dpi.DpiScaleY));
+                (int)Math.Round(diameter * dpi.DpiScaleX), (int)Math.Round(diameter * dpi.DpiScaleY));
         }
 
         private void ApplyCopy(IntPtr source, IntPtr mask, int operation, bool redraw)
