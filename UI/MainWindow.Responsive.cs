@@ -79,7 +79,7 @@ namespace WBToolbox.Native.UI
         {
             // Keep text at native DPI. Star rows reflow, then the page scrolls.
             if (brandCopy != null)
-                brandCopy.Visibility = ActualWidth < 368 ? Visibility.Collapsed : Visibility.Visible;
+                brandCopy.Visibility = ActualWidth < 380 ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void BeginInteractiveResize()

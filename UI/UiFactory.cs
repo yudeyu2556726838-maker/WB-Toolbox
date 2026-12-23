@@ -21,17 +21,88 @@ namespace WBToolbox.Native.UI
         Close
     }
 
+    // Reuse three existing background transforms. The compositor moves only
+    // these drawings, without animating the control or redrawing its text.
+    internal sealed class SkyBubbles
+    {
+        internal const string ResourceKey = "WB.SkyBubbles";
+        private readonly Transform[] drift;
+        private readonly DrawingImage bubble;
+
+        internal SkyBubbles(params Transform[] drift)
+        {
+            this.drift = drift;
+            var fill = new RadialGradientBrush();
+            fill.GradientStops.Add(new GradientStop(Color.FromArgb(3, 209, 244, 255), 0));
+            fill.GradientStops.Add(new GradientStop(Color.FromArgb(18, 141, 214, 255), 0.72));
+            fill.GradientStops.Add(new GradientStop(Color.FromArgb(60, 211, 239, 255), 1));
+            var rim = new LinearGradientBrush(Color.FromArgb(150, 255, 255, 255),
+                Color.FromArgb(60, 100, 179, 240), 55);
+            var art = new DrawingGroup();
+            using (DrawingContext dc = art.Open())
+            {
+                dc.DrawEllipse(fill, new Pen(rim, 1.25), new Point(8, 8), 7.375, 7.375);
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(178, 255, 255, 255)),
+                    null, new Point(5.2, 4.6), 1.7, 1.1);
+            }
+            bubble = new DrawingImage(art);
+            bubble.Freeze();
+        }
+
+        internal void Draw(DrawingContext dc, Size size, bool button)
+        {
+            double w = size.Width, h = size.Height;
+            if (w < 23 || h < 23) return;
+            if (button)
+            {
+                DrawOne(dc, w - 6.5, h * 0.34, 5, 0, 0.42);
+                DrawOne(dc, 6.5, h * 0.65, 3.5, 2, 0.46);
+            }
+            else if (w >= 76 && h >= 38)
+            {
+                DrawOne(dc, w - 13, h * 0.62, 10, 1, 0.52);
+                if (h >= 80)
+                    DrawOne(dc, 15, h * 0.28, 13, 0, 0.73);
+                if (h >= 155)
+                {
+                    DrawOne(dc, w * 0.78, h * 0.18, 22, 2, 1.45);
+                    DrawOne(dc, w * 0.23, h * 0.82, 18, 1, 1.12);
+                }
+            }
+        }
+
+        private void DrawOne(DrawingContext dc, double x, double y, double diameter, int phase, double amplitude)
+        {
+            dc.PushTransform(new MatrixTransform(amplitude, 0, 0, amplitude, x, y));
+            dc.PushTransform(drift[phase]);
+            double d = diameter / amplitude;
+            dc.DrawImage(bubble, new Rect(-d / 2, -d / 2, d, d));
+            dc.Pop();
+            dc.Pop();
+        }
+    }
+
     // The reflection is drawn between the glass fill and its child. Only the
     // brush moves; the layout, glyphs, caret and click targets stay in place.
     internal sealed class GlassBorder : Border
     {
         private RadialGradientBrush reflection;
 
-        public GlassBorder() { }
+        private static readonly DependencyProperty BubblesProperty = DependencyProperty.Register(
+            "Bubbles", typeof(SkyBubbles), typeof(GlassBorder),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+        public GlassBorder()
+        {
+            SetResourceReference(BubblesProperty, SkyBubbles.ResourceKey);
+        }
+
+        internal SkyBubbles Bubbles { get { return (SkyBubbles)GetValue(BubblesProperty); } }
 
         protected override void OnRender(DrawingContext context)
         {
             base.OnRender(context);
+            if (Bubbles != null) Bubbles.Draw(context, RenderSize, TemplatedParent is ButtonBase);
             if (reflection == null) return;
             double radius = CornerRadius.TopLeft;
             context.DrawRoundedRectangle(reflection, null, new Rect(RenderSize), radius, radius);
@@ -468,7 +539,7 @@ namespace WBToolbox.Native.UI
             button.MinWidth = 32;
             button.Height = 32;
             button.MinHeight = 32;
-            button.Padding = new Thickness(7);
+            button.Padding = new Thickness(6);
             button.ToolTip = toolTip;
             button.Content = VectorIcon(icon);
             return button;
@@ -524,16 +595,14 @@ namespace WBToolbox.Native.UI
                 StrokeEndLineCap = PenLineCap.Round,
                 StrokeLineJoin = PenLineJoin.Round,
                 Stretch = Stretch.None,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
+                Width = 24,
+                Height = 24
             };
             path.SetResourceReference(Shape.StrokeProperty, TextBrush);
-            Grid canvas = new Grid { Width = 24, Height = 24 };
-            canvas.Children.Add(path);
             Viewbox viewbox = new Viewbox
             {
                 Stretch = Stretch.Uniform,
-                Child = canvas
+                Child = path
             };
             return viewbox;
         }

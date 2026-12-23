@@ -384,6 +384,10 @@ namespace WBToolbox.Native.UI
                 backgroundTint.Visibility = decorated ? Visibility.Visible : Visibility.Collapsed;
             if (backgroundAmbient != null)
             {
+                if (settings.BackgroundMode == AppSettings.BackgroundBuiltInSkin)
+                    Application.Current.Resources[SkyBubbles.ResourceKey] = skyBubbles;
+                else
+                    Application.Current.Resources.Remove(SkyBubbles.ResourceKey);
                 backgroundAmbient.Visibility = Visibility.Visible;
                 backgroundAmbient.Opacity = decorated
                     ? (settings.DarkTheme ? 0.52 : 0.66)

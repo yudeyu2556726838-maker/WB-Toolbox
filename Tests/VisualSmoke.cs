@@ -449,6 +449,7 @@ namespace WBToolbox.Native.Tests
             Wait(window.Dispatcher, 160);
             AssertResponsiveLayout(window);
             AssertPricingReadability(window);
+            AssertHeaderCenters(window);
             Capture(window, Path.Combine(outputDirectory, "04-pricing-narrow.png"));
             window.Width = 400;
             Wait(window.Dispatcher, 160);
@@ -465,6 +466,9 @@ namespace WBToolbox.Native.Tests
             ShowMode(window, "pricing");
             Wait(window.Dispatcher, 650);
             Capture(window, Path.Combine(outputDirectory, "04a-pricing-skin-light.png"));
+            CapturePopup(window, "appearancePopup", Path.Combine(outputDirectory, "04a-appearance-skin.png"));
+            AssertSkyBubbles(window, true);
+            AssertInteractiveResizePerformance(window);
             toggleTheme.Invoke(window, new object[] { null, new RoutedEventArgs() });
             Wait(window.Dispatcher, 540);
             AssertGlassPalette(application.Resources);
@@ -473,9 +477,16 @@ namespace WBToolbox.Native.Tests
             ShowMode(window, "translation");
             Wait(window.Dispatcher, 620);
             Capture(window, Path.Combine(outputDirectory, "04c-translation-skin-dark.png"));
+            AssertSkyBubbles(window, true);
+            ShowMode(window, "currency");
+            Wait(window.Dispatcher, 620);
+            AssertHeaderCenters(window);
+            AssertSkyBubbles(window, true);
+            Capture(window, Path.Combine(outputDirectory, "04d-currency-skin-dark.png"));
             toggleTheme.Invoke(window, new object[] { null, new RoutedEventArgs() });
             resetBackground.Invoke(window, new object[] { null, new RoutedEventArgs() });
             AssertPlainContrast(application.Resources);
+            AssertSkyBubbles(window, false);
             ShowMode(window, "currency");
             Wait(window.Dispatcher, 650);
             AssertActiveModeFitsViewport(window, "恢复后的汇率页");
@@ -755,8 +766,46 @@ namespace WBToolbox.Native.Tests
                 throw new InvalidOperationException("计算说明未分行显示");
         }
 
+        private static void AssertHeaderCenters(MainWindow window)
+        {
+            BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            Button mode = GetPrivateField<Button>(window, "modeToggleButton", flags);
+            StackPanel actions = (StackPanel)mode.Parent;
+            Grid header = (Grid)actions.Parent;
+            double left = header.ColumnDefinitions[0].ActualWidth;
+            if (left + actions.ActualWidth > header.ActualWidth + 1)
+                throw new InvalidOperationException("标题栏按钮超出可用空间");
+            Point group = actions.TranslatePoint(new Point(actions.ActualWidth / 2, actions.ActualHeight / 2), header);
+            if (Math.Abs(group.X - (left + header.ActualWidth) / 2) > 1 ||
+                Math.Abs(group.Y - header.ActualHeight / 2) > 1 || actions.Children.Count != 5)
+                throw new InvalidOperationException("标题栏按钮组未居中");
+            foreach (Button button in actions.Children)
+            {
+                var icon = (System.Windows.Shapes.Path)((Viewbox)button.Content).Child;
+                Rect bounds = icon.Data.Bounds;
+                Point center = icon.TranslatePoint(new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), button);
+                if (Math.Abs(center.X - button.ActualWidth / 2) > 1 || Math.Abs(center.Y - button.ActualHeight / 2) > 1)
+                    throw new InvalidOperationException("按钮图标偏离中心：" + button.ToolTip + " " + center);
+            }
+        }
+
+        private static void AssertSkyBubbles(MainWindow window, bool enabled)
+        {
+            BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            Button mode = GetPrivateField<Button>(window, "modeToggleButton", flags);
+            var tint = GetPrivateField<GlassBorder>(window, "backgroundTint", flags);
+            var sky = GetPrivateField<SkyBubbles>(window, "skyBubbles", flags);
+            if (tint.Bubbles != (enabled ? sky : null)) throw new InvalidOperationException("背景气泡状态错误");
+            foreach (Button button in ((StackPanel)mode.Parent).Children)
+            {
+                var glass = (GlassBorder)VisualTreeHelper.GetChild(button, 0);
+                if (glass.Bubbles != tint.Bubbles) throw new InvalidOperationException("标题栏气泡状态错误");
+            }
+        }
+
         private static void AssertVectorHeaderAndPricingCopy(MainWindow window)
         {
+            AssertHeaderCenters(window);
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
             Button mode = GetPrivateField<Button>(window, "modeToggleButton", fields);
             Button appearance = GetPrivateField<Button>(window, "appearanceButton", fields);

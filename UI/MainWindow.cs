@@ -43,6 +43,7 @@ namespace WBToolbox.Native.UI
         private VideoBackgroundPresenter backgroundVideo;
         private Border backgroundTint;
         private UIElement backgroundAmbient;
+        private SkyBubbles skyBubbles;
         private BitmapCache backgroundCache;
         private bool backgroundVideoDockPaused;
         private bool backgroundVideoImporting;
@@ -150,7 +151,7 @@ namespace WBToolbox.Native.UI
             ApplySavedBackground();
             UpdateBackgroundOpacity();
 
-            backgroundTint = new Border();
+            backgroundTint = new GlassBorder();
             backgroundTint.IsHitTestVisible = false;
             backgroundTint.SetResourceReference(Border.BackgroundProperty, UiFactory.WindowBrush);
             scene.Children.Add(backgroundTint);
@@ -213,6 +214,8 @@ namespace WBToolbox.Native.UI
             AddAmbientBubble(ambient, 32, 385, 70, "#49F3B7DF", 8, 10600, 900);
             AddAmbientBubble(ambient, 295, 436, 45, "#53FFFFFF", 5, 7200, 1700);
             AddAmbientBubble(ambient, 22, 80, 34, "#42D9EEFF", 4, 9300, 500);
+            skyBubbles = new SkyBubbles(ambient.Children[0].RenderTransform,
+                ambient.Children[1].RenderTransform, ambient.Children[2].RenderTransform);
 
             for (int index = 0; index < 15; index++)
             {
@@ -249,9 +252,9 @@ namespace WBToolbox.Native.UI
         private UIElement BuildHeader()
         {
             Grid header = new Grid();
-            header.Margin = new Thickness(10, 7, 8, 5);
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.Margin = new Thickness(10, 7, 10, 7);
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition());
             header.MouseLeftButtonDown += HandleTitleMouseDown;
 
             StackPanel brand = new StackPanel();
@@ -277,6 +280,8 @@ namespace WBToolbox.Native.UI
             brand.Children.Add(mark);
 
             brandCopy = new StackPanel();
+            // Reserve the same space for every mode's subtitle.
+            brandCopy.Width = 120;
             brandCopy.VerticalAlignment = VerticalAlignment.Center;
             TextBlock title = UiFactory.Text("WB Toolbox", 17, FontWeights.Bold);
             title.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -289,27 +294,28 @@ namespace WBToolbox.Native.UI
 
             StackPanel actions = new StackPanel();
             actions.Orientation = Orientation.Horizontal;
+            actions.HorizontalAlignment = HorizontalAlignment.Center;
             actions.VerticalAlignment = VerticalAlignment.Center;
 
             modeToggleButton = UiFactory.VectorIconButton(AppIcon.Exchange, "选择功能");
             modeToggleButton.Click += ToggleModePopup;
-            AddChromeButton(actions, modeToggleButton, 0);
+            AddChromeButton(actions, modeToggleButton);
 
             appearanceButton = UiFactory.VectorIconButton(AppIcon.Settings, "主题与背景");
             appearanceButton.Click += ToggleAppearancePopup;
-            AddChromeButton(actions, appearanceButton, 5);
+            AddChromeButton(actions, appearanceButton);
 
             pinButton = UiFactory.VectorIconButton(AppIcon.Pin, settings.WindowPinned ? "取消窗口置顶" : "固定在所有窗口最前");
             pinButton.Click += TogglePinned;
-            AddChromeButton(actions, pinButton, 5);
+            AddChromeButton(actions, pinButton);
 
             Button minimize = UiFactory.VectorIconButton(AppIcon.Minus, "最小化为置顶图标");
             minimize.Click += delegate { EnterMiniMode(); };
-            AddChromeButton(actions, minimize, 5);
+            AddChromeButton(actions, minimize);
 
             Button close = UiFactory.VectorIconButton(AppIcon.Close, "关闭应用程序");
             close.Click += delegate { Close(); };
-            AddChromeButton(actions, close, 5);
+            AddChromeButton(actions, close);
 
             Grid.SetColumn(actions, 1);
             header.Children.Add(actions);
@@ -1102,9 +1108,9 @@ namespace WBToolbox.Native.UI
             }
         }
 
-        private static void AddChromeButton(Panel panel, Button button, double leftMargin)
+        private static void AddChromeButton(Panel panel, Button button)
         {
-            button.Margin = new Thickness(leftMargin, 0, 0, 0);
+            button.Margin = new Thickness(3, 0, 3, 0);
             WindowChrome.SetIsHitTestVisibleInChrome(button, true);
             panel.Children.Add(button);
         }
