@@ -468,6 +468,7 @@ namespace WBToolbox.Native.Tests
             Capture(window, Path.Combine(outputDirectory, "04a-pricing-skin-light.png"));
             CapturePopup(window, "appearancePopup", Path.Combine(outputDirectory, "04a-appearance-skin.png"));
             AssertSkyBubbles(window, true);
+            AssertUpwardMotion(window);
             AssertInteractiveResizePerformance(window);
             toggleTheme.Invoke(window, new object[] { null, new RoutedEventArgs() });
             Wait(window.Dispatcher, 540);
@@ -789,13 +790,34 @@ namespace WBToolbox.Native.Tests
             }
         }
 
+        private static void AssertUpwardMotion(MainWindow window)
+        {
+            BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var sky = GetPrivateField<SkyBubbles>(window, "skyBubbles", flags);
+            var tracks = (TranslateTransform[])typeof(SkyBubbles).GetField("tracks", flags).GetValue(sky);
+            var fades = (System.Windows.Media.Animation.AnimationClock[])typeof(SkyBubbles).GetField("fade", flags).GetValue(sky);
+            double[] start = Array.ConvertAll(tracks, t => t.Y);
+            Wait(window.Dispatcher, 480);
+            for (int i = 0; i < start.Length; i++)
+            {
+                double delta = start[i] - tracks[i].Y;
+                if (delta < -0.8) delta += 1;
+                if (delta <= 0 || delta > 0.15)
+                    throw new InvalidOperationException("气泡没有缓慢上升：" + i + " / " + delta);
+                var animation = (System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames)fades[i].Timeline;
+                if (animation.KeyFrames[0].Value != 0 || animation.KeyFrames[animation.KeyFrames.Count - 1].Value != 0)
+                    throw new InvalidOperationException("气泡循环首尾未淡出");
+            }
+        }
+
         private static void AssertSkyBubbles(MainWindow window, bool enabled)
         {
             BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             Button mode = GetPrivateField<Button>(window, "modeToggleButton", flags);
             var tint = GetPrivateField<GlassBorder>(window, "backgroundTint", flags);
             var sky = GetPrivateField<SkyBubbles>(window, "skyBubbles", flags);
-            if (tint.Bubbles != (enabled ? sky : null)) throw new InvalidOperationException("背景气泡状态错误");
+            if (tint.Bubbles != (enabled ? sky : null) || sky.Running != enabled)
+                throw new InvalidOperationException("背景气泡状态错误");
             foreach (Button button in ((StackPanel)mode.Parent).Children)
             {
                 var glass = (GlassBorder)VisualTreeHelper.GetChild(button, 0);
@@ -1394,20 +1416,22 @@ namespace WBToolbox.Native.Tests
             Image background = GetPrivateField<Image>(window, "backgroundImage", fields);
             Canvas ambient = GetPrivateField<Canvas>(window, "backgroundAmbient", fields);
             FrameworkElement bubble = (FrameworkElement)ambient.Children[0];
+            var sky = GetPrivateField<SkyBubbles>(window, "skyBubbles", fields);
+            bool rising = sky.Running;
             if (begin == null || end == null)
             {
                 throw new InvalidOperationException("未找到交互缩放性能模式入口");
             }
 
             begin.Invoke(window, null);
-            if (Motion.IsContinuousMotionRunning(background) || Motion.IsContinuousMotionRunning(bubble) ||
+            if (sky.Running || Motion.IsContinuousMotionRunning(background) || Motion.IsContinuousMotionRunning(bubble) ||
                 RenderOptions.GetBitmapScalingMode(background) != BitmapScalingMode.LowQuality)
             {
                 throw new InvalidOperationException("拖动窗口期间没有暂停持续动画或降低重采样开销");
             }
             end.Invoke(window, null);
             Wait(window.Dispatcher, 60);
-            if (Motion.IsContinuousMotionRunning(background) || !Motion.IsContinuousMotionRunning(bubble) ||
+            if (sky.Running != rising || Motion.IsContinuousMotionRunning(background) || !Motion.IsContinuousMotionRunning(bubble) ||
                 RenderOptions.GetBitmapScalingMode(background) != BitmapScalingMode.HighQuality)
             {
                 throw new InvalidOperationException("窗口缩放结束后没有恢复高质量渲染");

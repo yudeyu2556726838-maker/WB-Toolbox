@@ -151,7 +151,7 @@ namespace WBToolbox.Native.UI
             ApplySavedBackground();
             UpdateBackgroundOpacity();
 
-            backgroundTint = new GlassBorder();
+            backgroundTint = new GlassBorder { IsSkyHost = true };
             backgroundTint.IsHitTestVisible = false;
             backgroundTint.SetResourceReference(Border.BackgroundProperty, UiFactory.WindowBrush);
             scene.Children.Add(backgroundTint);
@@ -214,8 +214,7 @@ namespace WBToolbox.Native.UI
             AddAmbientBubble(ambient, 32, 385, 70, "#49F3B7DF", 8, 10600, 900);
             AddAmbientBubble(ambient, 295, 436, 45, "#53FFFFFF", 5, 7200, 1700);
             AddAmbientBubble(ambient, 22, 80, 34, "#42D9EEFF", 4, 9300, 500);
-            skyBubbles = new SkyBubbles(ambient.Children[0].RenderTransform,
-                ambient.Children[1].RenderTransform, ambient.Children[2].RenderTransform);
+            skyBubbles = new SkyBubbles();
 
             for (int index = 0; index < 15; index++)
             {

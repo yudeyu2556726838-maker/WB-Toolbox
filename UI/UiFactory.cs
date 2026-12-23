@@ -21,17 +21,20 @@ namespace WBToolbox.Native.UI
         Close
     }
 
-    // Reuse three existing background transforms. The compositor moves only
-    // these drawings, without animating the control or redrawing its text.
+    // Share normalized bottom-to-top tracks across all glass surfaces.
+    // Only the bubble drawing moves, not its parent or the text.
     internal sealed class SkyBubbles
     {
         internal const string ResourceKey = "WB.SkyBubbles";
-        private readonly Transform[] drift;
+        private static readonly double[] Durations = { 9, 11, 13, 15, 22, 26, 31, 34 };
+        private readonly TranslateTransform[] tracks = new TranslateTransform[Durations.Length];
+        private readonly AnimationClock[] rise = new AnimationClock[Durations.Length];
+        private readonly AnimationClock[] fade = new AnimationClock[Durations.Length];
         private readonly DrawingImage bubble;
+        internal bool Running { get; private set; }
 
-        internal SkyBubbles(params Transform[] drift)
+        internal SkyBubbles()
         {
-            this.drift = drift;
             var fill = new RadialGradientBrush();
             fill.GradientStops.Add(new GradientStop(Color.FromArgb(3, 209, 244, 255), 0));
             fill.GradientStops.Add(new GradientStop(Color.FromArgb(18, 141, 214, 255), 0.72));
@@ -49,34 +52,90 @@ namespace WBToolbox.Native.UI
             bubble.Freeze();
         }
 
-        internal void Draw(DrawingContext dc, Size size, bool button)
+        private static AnimationClock Loop(DoubleAnimationBase animation, double seconds, double phase)
         {
-            double w = size.Width, h = size.Height;
-            if (w < 23 || h < 23) return;
-            if (button)
+            animation.Duration = TimeSpan.FromSeconds(seconds);
+            animation.BeginTime = TimeSpan.FromSeconds(-seconds * phase);
+            animation.RepeatBehavior = RepeatBehavior.Forever;
+            Motion.LimitFrameRate(animation);
+            return (AnimationClock)animation.CreateClock(true);
+        }
+
+        internal void SetRunning(bool running)
+        {
+            if (Running == running) return;
+            Running = running;
+            for (int i = 0; i < tracks.Length; i++)
             {
-                DrawOne(dc, w - 6.5, h * 0.34, 5, 0, 0.42);
-                DrawOne(dc, 6.5, h * 0.65, 3.5, 2, 0.46);
-            }
-            else if (w >= 76 && h >= 38)
-            {
-                DrawOne(dc, w - 13, h * 0.62, 10, 1, 0.52);
-                if (h >= 80)
-                    DrawOne(dc, 15, h * 0.28, 13, 0, 0.73);
-                if (h >= 155)
+                if (tracks[i] == null)
                 {
-                    DrawOne(dc, w * 0.78, h * 0.18, 22, 2, 1.45);
-                    DrawOne(dc, w * 0.23, h * 0.82, 18, 1, 1.12);
+                    double seconds = Durations[i];
+                    double phase = (i * 0.381966 + 0.15) % 1;
+                    rise[i] = Loop(new DoubleAnimation { From = 1, To = 0 }, seconds, phase);
+                    var opacity = new DoubleAnimationUsingKeyFrames();
+                    opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(0)));
+                    opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromPercent(0.15)));
+                    opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromPercent(0.79)));
+                    opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+                    fade[i] = Loop(opacity, seconds, phase);
+                    tracks[i] = new TranslateTransform();
+                    tracks[i].ApplyAnimationClock(TranslateTransform.YProperty, rise[i]);
+                }
+                else if (running)
+                {
+                    rise[i].Controller.Resume();
+                    fade[i].Controller.Resume();
+                }
+                else
+                {
+                    rise[i].Controller.Pause();
+                    fade[i].Controller.Pause();
                 }
             }
         }
 
-        private void DrawOne(DrawingContext dc, double x, double y, double diameter, int phase, double amplitude)
+        internal void Draw(DrawingContext dc, Size size, bool button, bool background)
         {
-            dc.PushTransform(new MatrixTransform(amplitude, 0, 0, amplitude, x, y));
-            dc.PushTransform(drift[phase]);
-            double d = diameter / amplitude;
-            dc.DrawImage(bubble, new Rect(-d / 2, -d / 2, d, d));
+            double w = size.Width, h = size.Height;
+            if (w < 23 || h < 23 || tracks[0] == null) return;
+            if (background)
+            {
+                dc.PushOpacity(0.52);
+                DrawOne(dc, w * 0.14, h, 36, 4);
+                DrawOne(dc, w * 0.71, h, 50, 5);
+                DrawOne(dc, w * 0.38, h, 28, 6);
+                DrawOne(dc, w * 0.90, h, 42, 7);
+                dc.Pop();
+            }
+            else if (button)
+            {
+                DrawOne(dc, w - 6.5, h, 5, 0);
+                DrawOne(dc, 6.5, h, 3.5, 1);
+            }
+            else if (w >= 76 && h >= 38)
+            {
+                DrawOne(dc, w - 13, h, 10, h >= 155 ? 5 : 2);
+                if (h >= 80)
+                    DrawOne(dc, 15, h, 13, h >= 155 ? 6 : 3);
+                if (h >= 155)
+                {
+                    DrawOne(dc, w * 0.78, h, 22, 7);
+                    DrawOne(dc, w * 0.23, h, 18, 4);
+                }
+            }
+        }
+
+        private void DrawOne(DrawingContext dc, double x, double height, double diameter, int phase)
+        {
+            double inset = diameter / 2 + 3;
+            double travel = height - 2 * inset;
+            if (travel <= 0) return;
+            dc.PushOpacity(0, fade[phase]);
+            dc.PushTransform(new MatrixTransform(1, 0, 0, travel, x, inset));
+            dc.PushTransform(tracks[phase]);
+            double d = diameter / travel;
+            dc.DrawImage(bubble, new Rect(-diameter / 2, -d / 2, diameter, d));
+            dc.Pop();
             dc.Pop();
             dc.Pop();
         }
@@ -98,11 +157,12 @@ namespace WBToolbox.Native.UI
         }
 
         internal SkyBubbles Bubbles { get { return (SkyBubbles)GetValue(BubblesProperty); } }
+        internal bool IsSkyHost { get; set; }
 
         protected override void OnRender(DrawingContext context)
         {
             base.OnRender(context);
-            if (Bubbles != null) Bubbles.Draw(context, RenderSize, TemplatedParent is ButtonBase);
+            if (Bubbles != null) Bubbles.Draw(context, RenderSize, TemplatedParent is ButtonBase, IsSkyHost);
             if (reflection == null) return;
             double radius = CornerRadius.TopLeft;
             context.DrawRoundedRectangle(reflection, null, new Rect(RenderSize), radius, radius);

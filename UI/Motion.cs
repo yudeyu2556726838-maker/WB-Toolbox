@@ -229,6 +229,9 @@ namespace WBToolbox.Native.UI
             }
 
             FrameworkElement element = root as FrameworkElement;
+            GlassBorder glass = root as GlassBorder;
+            if (glass != null && glass.IsSkyHost && glass.Bubbles != null)
+                glass.Bubbles.SetRunning(resume);
             ContinuousMotion motion = element == null
                 ? null
                 : element.GetValue(ContinuousMotionProperty) as ContinuousMotion;

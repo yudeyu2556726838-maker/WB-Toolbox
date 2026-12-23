@@ -384,10 +384,16 @@ namespace WBToolbox.Native.UI
                 backgroundTint.Visibility = decorated ? Visibility.Visible : Visibility.Collapsed;
             if (backgroundAmbient != null)
             {
-                if (settings.BackgroundMode == AppSettings.BackgroundBuiltInSkin)
+                bool sky = settings.BackgroundMode == AppSettings.BackgroundBuiltInSkin;
+                if (sky)
                     Application.Current.Resources[SkyBubbles.ResourceKey] = skyBubbles;
                 else
                     Application.Current.Resources.Remove(SkyBubbles.ResourceKey);
+                skyBubbles.SetRunning(sky && !interactiveResize && !backgroundVideoDockPaused &&
+                    WindowState != WindowState.Minimized && !miniTransitioning && miniWindow == null);
+                // The sky layer replaces the four bobbing circles, not the stars.
+                for (int i = 0; i < 4; i++)
+                    ((Canvas)backgroundAmbient).Children[i].Visibility = sky ? Visibility.Collapsed : Visibility.Visible;
                 backgroundAmbient.Visibility = Visibility.Visible;
                 backgroundAmbient.Opacity = decorated
                     ? (settings.DarkTheme ? 0.52 : 0.66)

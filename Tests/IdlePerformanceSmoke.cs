@@ -35,7 +35,9 @@ namespace WBToolbox.Native.Tests
             application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             System.Threading.SynchronizationContext.SetSynchronizationContext(
                 new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
-            MainWindow window = new MainWindow(new SettingsStore(Path.Combine(outputDirectory, "settings")));
+            var store = new SettingsStore(Path.Combine(outputDirectory, "settings"));
+            store.Save(new AppSettings { BackgroundMode = AppSettings.BackgroundBuiltInSkin });
+            MainWindow window = new MainWindow(store);
             window.Left = 80;
             window.Top = 80;
             window.Show();
@@ -56,12 +58,16 @@ namespace WBToolbox.Native.Tests
             }
 
             EdgeDockController edgeDock = (EdgeDockController)edgeDockField.GetValue(window);
+            var bubbles = (SkyBubbles)typeof(MainWindow).GetField(
+                "skyBubbles", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            if (!bubbles.Running) throw new InvalidOperationException("天空少女气泡未启动");
             window.Left = SystemParameters.WorkArea.Right - window.ActualWidth;
             Wait(window.Dispatcher, 500);
             edgeDock.CompleteMove();
             WaitUntil(window.Dispatcher, delegate { return edgeDock.IsHidden && !edgeDock.IsAnimating; }, 1000,
                 "性能测试没有完成贴边缩回");
             Wait(window.Dispatcher, 500);
+            if (bubbles.Running) throw new InvalidOperationException("贴边隐藏时气泡仍在运行");
             double dockedCpu = MeasureSingleCoreCpu(window.Dispatcher, 3000);
             Console.WriteLine("Dock hidden: CPU(one core)={0:F2}%", dockedCpu);
             if (dockedCpu > 8)
@@ -71,7 +77,7 @@ namespace WBToolbox.Native.Tests
 
             enterMiniMode.Invoke(window, null);
             Wait(window.Dispatcher, 1200);
-            if (window.IsVisible || miniWindowField.GetValue(window) == null)
+            if (window.IsVisible || miniWindowField.GetValue(window) == null || bubbles.Running)
             {
                 throw new InvalidOperationException("性能测试没有进入迷你状态");
             }
