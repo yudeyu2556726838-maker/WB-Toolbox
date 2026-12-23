@@ -1,13 +1,14 @@
 param(
     [switch]$Interaction,
     [switch]$IdlePerformance,
+    [switch]$YandexWeb,
     [string]$VideoPath
 )
 
 $ErrorActionPreference = 'Stop'
 
-if ($Interaction -and $IdlePerformance) {
-    throw 'Interaction and IdlePerformance cannot be used together.'
+if (($Interaction -and $IdlePerformance) -or ($YandexWeb -and ($Interaction -or $IdlePerformance -or $VideoPath))) {
+    throw 'Use one smoke test mode at a time.'
 }
 
 $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -30,6 +31,7 @@ elseif ($IdlePerformance) {
 $outputFile = Join-Path $outputDirectory $outputName
 
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+& (Join-Path $root 'Build-WebView2.ps1') -OutputDirectory $outputDirectory
 
 $sources = @(
     Join-Path $root 'Tests\VisualSmoke.cs'
@@ -59,6 +61,7 @@ $sources = @(
     Join-Path $root 'UI\MainWindow.Transition.cs'
     Join-Path $root 'UI\MainWindow.Currency.cs'
     Join-Path $root 'UI\MainWindow.Translation.cs'
+    Join-Path $root 'UI\YandexWebPanel.cs'
     Join-Path $root 'UI\MainWindow.Pricing.cs'
 )
 
@@ -75,6 +78,8 @@ $arguments = @(
     "/resource:$(Join-Path $root 'Assets\category-commissions.tsv'),WBToolbox.Native.Assets.category-commissions.tsv"
     '/reference:System.dll'
     '/reference:System.Core.dll'
+    "/reference:$(Join-Path $outputDirectory 'Microsoft.Web.WebView2.Core.dll')"
+    "/reference:$(Join-Path $outputDirectory 'Microsoft.Web.WebView2.Wpf.dll')"
     '/reference:System.Drawing.dll'
     "/reference:$(Join-Path $framework 'System.Net.Http.dll')"
     "/reference:$(Join-Path $framework 'System.Web.Extensions.dll')"
@@ -95,7 +100,10 @@ if ($Interaction) {
     return
 }
 
-if ($IdlePerformance) {
+if ($YandexWeb) {
+    & $outputFile $outputDirectory '--yandex-web'
+}
+elseif ($IdlePerformance) {
     & $outputFile $outputDirectory
 }
 else {

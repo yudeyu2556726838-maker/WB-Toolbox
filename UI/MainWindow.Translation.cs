@@ -33,6 +33,9 @@ namespace WBToolbox.Native.UI
         private ITranslationService translationService;
         private ComboBox translationEngine;
         private PasswordBox yandexKey;
+        private ScrollViewer translationPage;
+        private CardSurface translationEditor;
+        private YandexWebPanel yandexWeb;
         private Thumb translationGrip;
         private TranslationEngine SelectedEngine
         {
@@ -257,7 +260,31 @@ namespace WBToolbox.Native.UI
 
             card.Child = layout;
             card.Loaded += delegate { PrimeTranslationConnection(); };
-            return WrapScroll(card);
+            translationEditor = card;
+            translationPage = WrapScroll(card);
+            return translationPage;
+        }
+
+        private void OpenYandexWeb(string source, string target)
+        {
+            if (yandexWeb != null || closed) return;
+            string url = TranslationService.YandexWebUrl(translationSource.Text, source, target);
+            yandexWeb = new YandexWebPanel(url, settings.DarkTheme, CloseYandexWeb);
+            translationPage.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            translationPage.Content = yandexWeb;
+            UpdateModeChrome("translation");
+        }
+
+        private void CloseYandexWeb()
+        {
+            if (yandexWeb == null) return;
+            yandexWeb.Dispose();
+            yandexWeb = null;
+            if (closed) return;
+            translationPage.Content = translationEditor;
+            translationPage.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+            UpdateModeChrome("translation");
+            translationSource.Focus();
         }
 
         // ScrollViewer measures at infinite height. Keep long text scrolling
@@ -320,14 +347,14 @@ namespace WBToolbox.Native.UI
 
         private string EngineHint()
         {
-            if (SelectedEngine == TranslationEngine.YandexWeb) return "网页翻译 · 原文将随链接在浏览器中打开";
+            if (SelectedEngine == TranslationEngine.YandexWeb) return "免密钥 · 个人非商业使用 · 原文随链接提交，可留空";
             if (SelectedEngine == TranslationEngine.Yandex) return "Yandex Cloud · 需服务账号密钥，可能产生费用";
             return SelectedEngine == TranslationEngine.Auto ? "自动 · Google / Bing / MyMemory" : "仅使用 " + SelectedEngine;
         }
 
         private string TranslateCaption
         {
-            get { return SelectedEngine == TranslationEngine.YandexWeb ? "打开 Yandex" : "立即翻译"; }
+            get { return SelectedEngine == TranslationEngine.YandexWeb ? "内嵌网页翻译" : "立即翻译"; }
         }
 
         private void AddTranslationPreset(Panel host, string caption, string text, bool quantity = false)
@@ -374,7 +401,7 @@ namespace WBToolbox.Native.UI
             {
                 return;
             }
-            if (string.IsNullOrWhiteSpace(translationSource.Text))
+            if (SelectedEngine != TranslationEngine.YandexWeb && string.IsNullOrWhiteSpace(translationSource.Text))
             {
                 SetTranslationStatus("请输入需要翻译的内容", true);
                 return;
@@ -389,21 +416,7 @@ namespace WBToolbox.Native.UI
 
             if (SelectedEngine == TranslationEngine.YandexWeb)
             {
-                try
-                {
-                    string url = TranslationService.YandexWebUrl(translationSource.Text, sourceCode, target.Code);
-                    if (url.Length > 2048)
-                    {
-                        SetTranslationStatus("网页链接过长，请分段翻译或改用 API", true);
-                        return;
-                    }
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
-                    SetTranslationStatus("已打开 Yandex，请在浏览器中查看译文", false);
-                }
-                catch (Exception)
-                {
-                    SetTranslationStatus("无法打开网页，请检查默认浏览器或缩短原文", true);
-                }
+                OpenYandexWeb(sourceCode, target.Code);
                 return;
             }
 
@@ -606,6 +619,7 @@ namespace WBToolbox.Native.UI
 
         private void CloseTranslationFeature()
         {
+            CloseYandexWeb();
             translationRequestVersion++;
             if (translationCancellation != null)
             {

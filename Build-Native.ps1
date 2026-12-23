@@ -5,7 +5,7 @@ $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $wpfFramework = Join-Path $framework 'WPF'
 $root = $PSScriptRoot
 $outputDirectory = Join-Path $root 'dist'
-$outputFile = Join-Path $outputDirectory 'WB-Toolbox-v4.0.0-alpha.48.exe'
+$outputFile = Join-Path $outputDirectory 'WB-Toolbox-v4.0.0-alpha.49.exe'
 $icon = Join-Path $root 'Assets\WBToolbox.ico'
 
 if (-not (Test-Path -LiteralPath $compiler)) {
@@ -16,6 +16,7 @@ if (-not (Test-Path -LiteralPath $icon)) {
 }
 
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+& (Join-Path $root 'Build-WebView2.ps1') -OutputDirectory $outputDirectory
 
 $sources = @(
     Join-Path $root 'Program.cs'
@@ -45,6 +46,7 @@ $sources = @(
     Join-Path $root 'UI\MainWindow.Transition.cs'
     Join-Path $root 'UI\MainWindow.Currency.cs'
     Join-Path $root 'UI\MainWindow.Translation.cs'
+    Join-Path $root 'UI\YandexWebPanel.cs'
     Join-Path $root 'UI\MainWindow.Pricing.cs'
 )
 
@@ -63,6 +65,8 @@ $arguments = @(
     "/resource:$(Join-Path $root 'Assets\category-commissions.tsv'),WBToolbox.Native.Assets.category-commissions.tsv"
     '/reference:System.dll'
     '/reference:System.Core.dll'
+    "/reference:$(Join-Path $outputDirectory 'Microsoft.Web.WebView2.Core.dll')"
+    "/reference:$(Join-Path $outputDirectory 'Microsoft.Web.WebView2.Wpf.dll')"
     "/reference:$(Join-Path $framework 'System.Net.Http.dll')"
     "/reference:$(Join-Path $framework 'System.Web.Extensions.dll')"
     "/reference:$(Join-Path $framework 'System.Xml.dll')"

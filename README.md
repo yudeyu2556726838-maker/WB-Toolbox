@@ -1,6 +1,6 @@
-# WB Toolbox v4 Native Alpha 48
+# WB Toolbox v4 Native Alpha 49
 
-WB Toolbox v4 是原生 WPF 重写版。它不使用 WebView2、HTML、CSS 或 JavaScript，主窗口、悬浮小窗、输入控件和动画全部由 Windows 桌面控件渲染。
+WB Toolbox v4 使用原生 WPF 界面，仅在打开 Yandex 网页版时按需启动 WebView2。
 
 ## 项目文档
 
@@ -10,14 +10,14 @@ WB Toolbox v4 是原生 WPF 重写版。它不使用 WebView2、HTML、CSS 或 J
 
 本仓库暂未声明额外的开源许可；第三方组件分别遵循其原始许可。
 
-## Alpha 48 使用说明
+## Alpha 49 使用说明
 
 - 深色模式使用深蓝灰底色，正文与边框分级对比。定价页分行显示金额、运费公式和扣减比例。
 - 按钮、下拉菜单及页面移除虚线焦点框，保留键盘操作。窗口背景按内圆角裁切，外侧保留完整描边。
 - 汇率、互译和定价按可用宽高分配空间。手动调整窗口大小后，切换功能不再重置高度。
 - 拖动原文下方的短横条调整两个文本框的高度比例，双击恢复默认。字号不变，长文本在框内滚动。引擎与比例保存在本机，不保存翻译内容或 API 密钥。
 - 在互译页顶部选择自动、Google、Bing、MyMemory、Yandex API 或 Yandex 网页版。只有自动模式使用多引擎竞速和本地数量短语；指定引擎失败时不会将原文发给其他引擎。
-- [Yandex 网页版](https://translate.yandex.com/?source_lang=ru&target_lang=zh) 不用密钥，点击后在默认浏览器查看译文。原文随链接传递，可能出现在浏览器历史中；链接过长时请分段或使用 API。
+- 选择「Yandex 网页版」→「内嵌网页翻译」，无需 API 密钥。可以留空进入俄译中页面，也可以先填原文、选语言再打开。原文随链接发送给 Yandex。网页内可以编辑、切换语言和复制译文；如出现介绍，点「Got it」，需要验证时在页内完成。切换工具保留网页，点「返回编辑」关闭网页并恢复打开前的原文，网页改动不自动回写。按 [Yandex 网页条款 2.3](https://yandex.com/legal/translate_termsofuse/en/)，网页版仅供个人非商业使用。
 - [Yandex API](https://yandex.cloud/en/docs/translate/api-ref/Translation/translate) 在应用内返回译文，需要有翻译权限的 Yandex Cloud 服务账号 API 密钥，可能产生费用。密钥只在本次运行中使用，不要发给他人或提交到仓库。
 
 ## 当前 Alpha 功能
@@ -67,17 +67,17 @@ WB Toolbox v4 是原生 WPF 重写版。它不使用 WebView2、HTML、CSS 或 J
 
 - Windows 11 或 Windows 10 1809 及以上
 - .NET Framework 4.8（Windows 11 已内置）
-- 推荐使用安装版；便携版需要让 `.exe` 与同名 `.exe.config` 保持在同一文件夹
+- 推荐使用安装版；便携版请完整解压，保留 DLL 和 runtimes 目录。使用内嵌网页需安装 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 ## 构建
 
-在 PowerShell 中运行：
+首次构建从 NuGet 下载指定版本的 WebView2 SDK，校验 SHA256 后缓存在 obj/WebView2。在 PowerShell 中运行：
 
 ```powershell
 .\Build-Native.ps1
 ```
 
-输出位于 `dist\WB-Toolbox-v4.0.0-alpha.48.exe`。
+输出位于 `dist\WB-Toolbox-v4.0.0-alpha.49.exe`。
 
 执行完整测试并生成便携发布包：
 
@@ -91,7 +91,7 @@ WB Toolbox v4 是原生 WPF 重写版。它不使用 WebView2、HTML、CSS 或 J
 .\Build-Release.ps1 -RunLiveIntegration
 ```
 
-在线测试可能因第三方接口限流或网络不可用而失败，不影响本地计算测试的可信度。
+单独运行 `.\Build-VisualSmoke.ps1 -YandexWeb` 可用固定俄文示例检查网页加载、缩放、切换和返回编辑。在线测试可能受第三方限流、验证或网络影响。
 
 生成带开始菜单、可选桌面快捷方式和卸载入口的 Windows 安装程序：
 
@@ -106,7 +106,7 @@ WB Toolbox v4 是原生 WPF 重写版。它不使用 WebView2、HTML、CSS 或 J
 
 ## 性能原则
 
-- 不创建 WebView2/Chromium 进程。
+- 只有主动打开 Yandex 网页才启动独立的 InPrivate 网页会话，返回编辑或关闭应用时释放控件。
 - 不使用实时背景模糊；透明玻璃由原生渐变绘制。
 - 背景使用解码尺寸受控的静态缓存图层，避免空闲时持续重绘；气泡动画只改变缓存图层的位移、缩放和透明度。
 - 视频背景在窗口最小化、贴边隐藏、进入悬浮模式或交互缩放时自动暂停，恢复可见后继续静音循环。
@@ -115,7 +115,7 @@ WB Toolbox v4 是原生 WPF 重写版。它不使用 WebView2、HTML、CSS 或 J
 - 卡片和悬浮图标的阴影使用静态独立图层，不随内部动画重复重绘。
 - 行情只由一个后台服务每 10 秒刷新；窗口隐藏或离开汇率页时暂停。
 - 悬浮状态使用独立原生窗口，不缩放网页快照。
-- 页面和控件动画使用 WPF 合成层，不启动 Chromium 子进程。
+- 原生页面和控件动画使用 WPF 合成层。
 - 高斯模糊只在窗口与悬浮图标切换期间启用，过渡完成后立即从视觉树移除。
 - 转场快照限制像素规模并在进入悬浮状态后释放，避免长期占用大尺寸 GPU 表面。
 

@@ -155,6 +155,14 @@ namespace WBToolbox.Native.Tests
             window.Left = 80;
             window.Top = 80;
             window.Show();
+            if (args.Length > 1 && args[1] == "--yandex-web")
+            {
+                Wait(window.Dispatcher, 950);
+                AssertYandexWeb(window, outputDirectory);
+                window.Close();
+                application.Shutdown();
+                return 0;
+            }
             Wait(window.Dispatcher, 7500);
             AssertVideoBackgroundFeature(window);
             AssertSystemMinimizeDoesNotCreateMini(window);
@@ -1357,6 +1365,49 @@ namespace WBToolbox.Native.Tests
             }
         }
 
+        private static void AssertYandexWeb(MainWindow window, string outputDirectory)
+        {
+            ShowMode(window, "translation");
+            Wait(window.Dispatcher, 600);
+            BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var source = GetPrivateField<TextBox>(window, "translationSource", flags);
+            var engine = GetPrivateField<ComboBox>(window, "translationEngine", flags);
+            var target = GetPrivateField<ComboBox>(window, "targetLanguage", flags);
+            var open = GetPrivateField<Button>(window, "translateButton", flags);
+            engine.SelectedItem = "Yandex 网页版";
+            target.SelectedIndex = 0;
+            source.Text = "Здравствуйте! Когда будет отправлен мой заказ?";
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var web = GetPrivateField<YandexWebPanel>(window, "yandexWeb", flags);
+            var field = typeof(YandexWebPanel).GetField("browser", flags);
+            Wait(window.Dispatcher, 12000);
+            CaptureScreen(window, Path.Combine(outputDirectory, "web.png"));
+            var view = field.GetValue(web) as Microsoft.Web.WebView2.Wpf.WebView2;
+            if (view == null || view.CoreWebView2 == null || !YandexWebPanel.Allowed(view.CoreWebView2.Source))
+                throw new InvalidOperationException("Yandex 内嵌页面未加载");
+            Console.WriteLine("Web: " + new Uri(view.CoreWebView2.Source).GetLeftPart(UriPartial.Path));
+            double w = view.ActualWidth;
+            window.Width = 640;
+            window.Height = 720;
+            Wait(window.Dispatcher, 1250);
+            if (view.ActualWidth <= w + 150) throw new InvalidOperationException("网页未适应窗口宽度");
+            CaptureScreen(window, Path.Combine(outputDirectory, "web-wide.png"));
+            window.Width = 300;
+            window.Height = 420;
+            Wait(window.Dispatcher, 850);
+            CaptureScreen(window, Path.Combine(outputDirectory, "web-small.png"));
+            ShowMode(window, "pricing");
+            Wait(window.Dispatcher, 650);
+            if (view.IsVisible) throw new InvalidOperationException("网页遮挡其他模块");
+            ShowMode(window, "translation");
+            Wait(window.Dispatcher, 650);
+            if (!view.IsVisible || view.CoreWebView2 == null) throw new InvalidOperationException("切换模块丢失网页");
+            typeof(MainWindow).GetMethod("CloseYandexWeb", flags).Invoke(window, null);
+            Wait(window.Dispatcher, 150);
+            if (!source.IsVisible || !source.Text.StartsWith("Здравствуйте") || field.GetValue(web) != null)
+                throw new InvalidOperationException("返回编辑没有保留原文或释放网页");
+        }
+
         private static void AssertTranslationLayout(MainWindow window, string outputDirectory)
         {
             BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -1398,6 +1449,12 @@ namespace WBToolbox.Native.Tests
             window.Width = 300;
             engine.SelectedItem = "Yandex 网页版";
             Wait(window.Dispatcher, 180);
+            if (!YandexWebPanel.Allowed("https://translate.yandex.com/?source_lang=ru&target_lang=zh") ||
+                YandexWebPanel.Allowed("https://translate.yandex.com.example.org/") ||
+                YandexWebPanel.Allowed("http://translate.yandex.com/") ||
+                YandexWebPanel.Allowed("file:///example.txt") ||
+                typeof(MainWindow).GetField("yandexWeb", flags).GetValue(window) != null)
+                throw new InvalidOperationException("内嵌网页应按需启动且限制站外跳转");
             AssertResponsiveLayout(window);
             Capture(window, Path.Combine(outputDirectory, "02-translation-small.png"));
             window.Width = width;

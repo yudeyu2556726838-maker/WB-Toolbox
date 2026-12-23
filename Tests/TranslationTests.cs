@@ -468,6 +468,14 @@ namespace WBToolbox.Native.Tests
             Check(TranslationService.YandexWebUrl(text, "auto", "zh-CN") ==
                 "https://translate.yandex.com/?source_lang=ru&target_lang=zh&text=" + Uri.EscapeDataString(text),
                 "Yandex web link encodes text and resolves language");
+            Check(TranslationService.YandexWebUrl("", "auto", "ru") ==
+                "https://translate.yandex.com/?source_lang=ru&target_lang=zh",
+                "Yandex web opens with no text or key");
+            Check(TranslationService.YandexWebUrl("你好", "auto", "ru").Contains("source_lang=zh&target_lang=ru"),
+                "Yandex web preserves Chinese to Russian");
+            string longText = new string('译', 2000);
+            Check(TranslationService.YandexWebUrl(longText, "zh-CN", "ja").EndsWith(Uri.EscapeDataString(longText)),
+                "Yandex web builds full input without shell length limit");
         }
 
         private static void Reject(string json, string original, string label)

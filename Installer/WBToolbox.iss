@@ -1,9 +1,9 @@
 #define MyAppName "WB Toolbox"
-#define MyAppVersion "4.0.0 Alpha 48"
-#define MyAppExeName "WB-Toolbox-v4.0.0-alpha.48.exe"
+#define MyAppVersion "4.0.0 Alpha 49"
+#define MyAppExeName "WB-Toolbox-v4.0.0-alpha.49.exe"
 
 #ifndef MyAppSource
-  #define MyAppSource AddBackslash(SourcePath) + "..\..\release\WB-Toolbox-v4.0.0-alpha.48"
+  #define MyAppSource AddBackslash(SourcePath) + "..\..\release\WB-Toolbox-v4.0.0-alpha.49"
 #endif
 
 #ifndef MyOutputDir
@@ -20,7 +20,7 @@ DefaultDirName={localappdata}\Programs\WB Toolbox
 DefaultGroupName=WB Toolbox
 DisableProgramGroupPage=yes
 OutputDir={#MyOutputDir}
-OutputBaseFilename=WB-Toolbox-v4.0.0-alpha.48-Setup
+OutputBaseFilename=WB-Toolbox-v4.0.0-alpha.49-Setup
 SetupIconFile=..\Assets\WBToolbox.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
@@ -30,7 +30,7 @@ PrivilegesRequired=lowest
 AppMutex=Local\WBToolbox.Native.4.SingleInstance
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=4.0.0.48
+VersionInfoVersion=4.0.0.49
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription=WB Toolbox 安装程序
 
@@ -41,6 +41,9 @@ Name: "chinesesimplified"; MessagesFile: "Languages\ChineseSimplified.isl"
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加快捷方式："; Flags: unchecked
 
 [Files]
+Source: "{#MyAppSource}\Microsoft.Web.WebView2.*.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#MyAppSource}\runtimes\*"; DestDir: "{app}\runtimes"; Flags: ignoreversion recursesubdirs
+Source: "{#MyAppSource}\WebView2-*.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MyAppSource}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MyAppSource}\{#MyAppExeName}.config"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MyAppSource}\README.md"; DestDir: "{app}"; Flags: ignoreversion

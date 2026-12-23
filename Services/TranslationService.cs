@@ -266,9 +266,13 @@ namespace WBToolbox.Native.Services
 
         internal static string YandexWebUrl(string text, string source, string target)
         {
-            string resolved = source == "auto" ? DetectLanguage(text) : source;
+            bool empty = string.IsNullOrWhiteSpace(text);
+            string resolved = source == "auto" ? (empty ? "ru" : DetectLanguage(text)) : source;
+            if (source == "auto" && resolved == target)
+                target = resolved == "zh-CN" ? "ru" : "zh-CN";
             return "https://translate.yandex.com/?source_lang=" + Uri.EscapeDataString(YandexLanguage(resolved)) +
-                "&target_lang=" + Uri.EscapeDataString(YandexLanguage(target)) + "&text=" + Uri.EscapeDataString(text);
+                "&target_lang=" + Uri.EscapeDataString(YandexLanguage(target)) +
+                (empty ? string.Empty : "&text=" + Uri.EscapeDataString(text));
         }
 
         private async Task<TranslationResult> TranslateWithYandexAsync(

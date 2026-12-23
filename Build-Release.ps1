@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$version = '4.0.0-alpha.48'
+$version = '4.0.0-alpha.49'
 $executableName = "WB-Toolbox-v$version.exe"
 $releaseRoot = Join-Path (Split-Path -Parent $root) 'release'
 $releaseDirectory = Join-Path $releaseRoot "WB-Toolbox-v$version"
@@ -49,6 +49,7 @@ if ($RunLiveIntegration) {
 }
 
 New-Item -ItemType Directory -Path $releaseDirectory -Force | Out-Null
+& (Join-Path $root 'Build-WebView2.ps1') -OutputDirectory $releaseDirectory
 Copy-Item -LiteralPath $builtExecutable -Destination (Join-Path $releaseDirectory $executableName) -Force
 Copy-Item -LiteralPath (Join-Path $root "dist\$executableName.config") -Destination (Join-Path $releaseDirectory "$executableName.config") -Force
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $releaseDirectory 'README.md') -Force

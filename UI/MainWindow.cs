@@ -555,6 +555,7 @@ namespace WBToolbox.Native.UI
         {
             settings.DarkTheme = !settings.DarkTheme;
             ApplyThemePalette();
+            if (yandexWeb != null) yandexWeb.SetDark(settings.DarkTheme);
             UpdateBackgroundLayerVisibility();
             UpdateBackgroundOpacity();
             themeButton.Content = settings.DarkTheme ? "☀ 日间" : "☾ 夜间";
@@ -1037,7 +1038,7 @@ namespace WBToolbox.Native.UI
             {
                 modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Languages);
                 brandSubtitle.Text = "ZH / RU / EN / JP";
-                footerStatus.Text = "中俄英日互译 · Ctrl + Enter 翻译";
+                footerStatus.Text = yandexWeb == null ? "中俄英日互译 · Ctrl + Enter 翻译" : "Yandex 网页版 · 在网页内输入和复制";
             }
             else
             {
