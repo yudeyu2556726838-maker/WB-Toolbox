@@ -9,6 +9,7 @@ New-Item -ItemType Directory -Path (Split-Path -Parent $output) -Force | Out-Nul
 & $compiler /nologo /target:exe /platform:anycpu /optimize+ "/out:$output" `
     (Join-Path $root 'Core\CurrencyModels.cs') `
     (Join-Path $root 'Core\NumericInput.cs') `
+    (Join-Path $root 'Core\Calculator.cs') `
     (Join-Path $root 'Core\PricingEngine.cs') `
     (Join-Path $root 'Core\CommissionCatalog.cs') `
     (Join-Path $root 'Services\VideoBackgroundOptimizer.cs') `

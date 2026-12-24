@@ -11,6 +11,14 @@ namespace WBToolbox.Native.UI
         private const double PreferredCurrencyWindowHeight = 648;
         private const double PreferredTranslationWindowHeight = 610;
         private const double PreferredPricingWindowHeight = 708;
+
+        private static double PreferredHeight(string key)
+        {
+            if (key == "pricing") return PreferredPricingWindowHeight;
+            if (key == "translation") return PreferredTranslationWindowHeight;
+            if (key == "calculator") return 540;
+            return PreferredCurrencyWindowHeight;
+        }
         private const int WindowEnterSizeMove = 0x0231;
         private const int WindowExitSizeMove = 0x0232;
 
@@ -106,9 +114,7 @@ namespace WBToolbox.Native.UI
 
             bool wasDocked = edgeDock != null && edgeDock.Edge != DockEdge.None;
             if (wasDocked) edgeDock.Detach();
-            double preferredHeight = key == "pricing"
-                ? PreferredPricingWindowHeight
-                : key == "translation" ? PreferredTranslationWindowHeight : PreferredCurrencyWindowHeight;
+            double preferredHeight = PreferredHeight(key);
             double maximumHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);
             double targetHeight = Math.Min(preferredHeight, maximumHeight);
             double currentHeight = ActualHeight > 1 ? ActualHeight : Height;

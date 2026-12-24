@@ -19,6 +19,7 @@ namespace WBToolbox.Native.Tests
             TestCustomCommissionRate();
             TestInvalidProfitRate();
             TestNumericInput();
+            TestCalculator();
             TestCommissionCatalog();
             TestVideoOptimizationPolicy();
 
@@ -28,7 +29,7 @@ namespace WBToolbox.Native.Tests
                 Environment.Exit(1);
             }
 
-            Console.WriteLine("PASS: 10 native core test groups");
+            Console.WriteLine("PASS: 11 native core test groups");
         }
 
         private static void TestCurrencyConversion()
@@ -110,6 +111,42 @@ namespace WBToolbox.Native.Tests
                 return;
             }
             Console.WriteLine("PASS: numeric input boundaries");
+        }
+
+        private static void TestCalculator()
+        {
+            AssertCalculation("0.1+0.2=", "0.3");
+            AssertCalculation("0001..5×2=", "3");
+            AssertCalculation("35−005=", "30");
+            AssertCalculation("±9÷3=", "-3");
+            AssertCalculation("20+±4=", "16");
+            AssertCalculation("9+×2=", "18");
+            AssertCalculation("4+2×3=", "18");
+            AssertCalculation("2+3==", "8");
+            AssertCalculation("1+2=45", "45");
+            AssertCalculation("12⌫.4+0.6=", "2");
+            AssertCalculation("200+15%=", "230");
+            AssertCalculation("200−15%=", "170");
+            AssertCalculation("200×15%=", "30");
+            AssertCalculation("50%", "0.5");
+            AssertCalculation("10÷0=", "不能除以零");
+            AssertCalculation("10÷0=7+2=", "9");
+            AssertCalculation("123×12C1", "1");
+            AssertCalculation("9999999999999999999999999999×10=", "数值超出范围");
+            Calculator first = new Calculator();
+            first.Press("7");
+            Calculator second = new Calculator();
+            second.Press("2");
+            if (first.Display != "7" || second.Display != "2") Fail("calculator state must be isolated per window");
+            Console.WriteLine("PASS: calculator");
+        }
+
+        private static void AssertCalculation(string input, string expected)
+        {
+            Calculator calculator = new Calculator();
+            foreach (char key in input) calculator.Press(key.ToString());
+            if (calculator.Display != expected)
+                Fail("calculator " + input + ": expected " + expected + ", actual " + calculator.Display);
         }
 
         private static void TestCommissionCatalog()

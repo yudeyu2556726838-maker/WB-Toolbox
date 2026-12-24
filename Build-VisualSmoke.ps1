@@ -40,6 +40,7 @@ $sources = @(
     Join-Path $root 'Diagnostics\CrashLogger.cs'
     Join-Path $root 'Core\CurrencyModels.cs'
     Join-Path $root 'Core\NumericInput.cs'
+    Join-Path $root 'Core\Calculator.cs'
     Join-Path $root 'Core\PricingEngine.cs'
     Join-Path $root 'Core\CommissionCatalog.cs'
     Join-Path $root 'Services\ExchangeRateService.cs'
@@ -62,6 +63,8 @@ $sources = @(
     Join-Path $root 'UI\MainWindow.Currency.cs'
     Join-Path $root 'UI\MainWindow.Translation.cs'
     Join-Path $root 'UI\YandexWebPanel.cs'
+    Join-Path $root 'UI\MainWindow.Modules.cs'
+    Join-Path $root 'UI\MainWindow.Calculator.cs'
     Join-Path $root 'UI\MainWindow.Pricing.cs'
 )
 

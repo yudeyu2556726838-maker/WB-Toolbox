@@ -13,6 +13,9 @@ namespace WBToolbox.Native.UI
 {
     internal sealed partial class MainWindow
     {
+        // The window and its popup surfaces share tracks, but other windows
+        // must keep animating when this one is hidden, docked or minimized.
+        private readonly ResourceDictionary skyResources = new ResourceDictionary();
         private DispatcherTimer backgroundVideoRetryTimer;
         private int backgroundVideoFailureCount;
         private bool videoFallbackVisible;
@@ -28,22 +31,12 @@ namespace WBToolbox.Native.UI
 
             try
             {
-                StopBackgroundVideoRecovery();
-                videoFallbackVisible = false;
                 string imported = settingsStore.ImportBackground(dialog.FileName);
                 BitmapImage image = EmbeddedAssets.LoadFile(imported);
-                backgroundVideo.CloseMedia();
-                backgroundImage.Source = image;
                 settings.BackgroundMode = AppSettings.BackgroundCustomImage;
                 settings.CustomBackgroundPath = imported;
                 settings.CustomBackgroundIsVideo = false;
-                ApplyThemePalette();
-                UpdateBackgroundLayerVisibility();
-                UpdateBackgroundOpacity();
-                UpdateBackgroundVideoPlayback();
-                SaveSettingsQuietly();
-                appearanceStatus.Text = GetBackgroundStatusText();
-                UpdateBackgroundSelectionButtons();
+                ApplyBackgroundToWindows(image);
             }
             catch (Exception error)
             {
@@ -54,7 +47,7 @@ namespace WBToolbox.Native.UI
 
         private async void SelectCustomVideoBackground(object sender, RoutedEventArgs args)
         {
-            if (backgroundVideoImporting) return;
+            if (toolbox.backgroundVideoImporting) return;
             OpenFileDialog dialog = new OpenFileDialog
             {
                 Title = "选择 WB Toolbox 视频背景",
@@ -82,15 +75,12 @@ namespace WBToolbox.Native.UI
             }
             if (accepted != true) return;
 
-            backgroundVideoImporting = true;
+            toolbox.backgroundVideoImporting = true;
+            foreach (MainWindow window in AllWindows()) window.UpdateBackgroundSelectionButtons();
             VideoOptimizationResult preparedVideo = null;
             Exception optimizationError = null;
             try
             {
-                // Release the previous media graph before replacing the managed copy.
-                StopBackgroundVideoRecovery();
-                videoFallbackVisible = false;
-                backgroundVideo.CloseMedia();
                 if (footerStatus != null) footerStatus.Text = "正在分析并优化视频背景…";
                 try
                 {
@@ -102,16 +92,24 @@ namespace WBToolbox.Native.UI
                     CrashLogger.Log(error);
                     preparedVideo = new VideoOptimizationResult(selectedVideoPath, false);
                 }
-                if (closed) return;
-                if (footerStatus != null)
+                if (toolbox.closed) return;
+                if (!closed && footerStatus != null)
                     footerStatus.Text = preparedVideo.Optimized
                         ? "视频已优化至流畅背景规格，正在保存…"
                         : "正在导入视频背景…";
+                // The managed file can be locked by any open window, including
+                // one minimized to the taskbar. Release every reader first.
+                foreach (MainWindow window in AllWindows())
+                {
+                    window.StopBackgroundVideoRecovery();
+                    window.backgroundVideo.SetPlaying(false);
+                    window.backgroundVideo.CloseMedia();
+                }
                 string imported = await Task.Run(delegate
                 {
                     return settingsStore.ImportVideoBackground(preparedVideo.Path);
                 });
-                if (closed) return;
+                if (toolbox.closed) return;
                 Rect crop = VideoCropGeometry.Normalize(cropWindow.SelectedRegion);
                 settings.BackgroundMode = AppSettings.BackgroundCustomVideo;
                 settings.CustomBackgroundPath = imported;
@@ -120,17 +118,8 @@ namespace WBToolbox.Native.UI
                 settings.VideoCropY = crop.Y;
                 settings.VideoCropWidth = crop.Width;
                 settings.VideoCropHeight = crop.Height;
-                ApplyThemePalette();
-                videoFallbackVisible = true;
-                backgroundImage.Source = SafeLoadAsset(DefaultBackgroundResource);
-                backgroundVideo.Open(imported, crop);
-                UpdateBackgroundLayerVisibility();
-                UpdateBackgroundOpacity();
-                UpdateBackgroundVideoPlayback();
-                SaveSettingsQuietly();
-                appearanceStatus.Text = GetBackgroundStatusText();
-                UpdateBackgroundSelectionButtons();
-                if (footerStatus != null)
+                ApplyBackgroundToWindows(SafeLoadAsset(DefaultBackgroundResource));
+                if (!closed && footerStatus != null)
                 {
                     if (preparedVideo.Optimized)
                         footerStatus.Text = "视频背景已优化为 720p / 30 FPS 并应用";
@@ -143,22 +132,12 @@ namespace WBToolbox.Native.UI
             catch (Exception error)
             {
                 CrashLogger.Log(error);
-                if (!closed && settings.BackgroundMode == AppSettings.BackgroundCustomVideo &&
+                if (!toolbox.closed && settings.BackgroundMode == AppSettings.BackgroundCustomVideo &&
                     !string.IsNullOrWhiteSpace(settings.CustomBackgroundPath) &&
                     File.Exists(settings.CustomBackgroundPath))
                 {
-                    try
-                    {
-                        videoFallbackVisible = true;
-                        backgroundImage.Source = SafeLoadAsset(DefaultBackgroundResource);
-                        backgroundVideo.Open(settings.CustomBackgroundPath, GetSavedVideoCrop());
-                        UpdateBackgroundOpacity();
-                        UpdateBackgroundVideoPlayback();
-                    }
-                    catch (Exception restoreError)
-                    {
-                        CrashLogger.Log(restoreError);
-                    }
+                    BitmapImage fallback = SafeLoadAsset(DefaultBackgroundResource);
+                    foreach (MainWindow window in AllWindows()) window.SetBackgroundSource(fallback);
                 }
                 if (!closed && appearanceStatus != null)
                     appearanceStatus.Text = "视频背景应用失败 · " + error.Message;
@@ -167,7 +146,9 @@ namespace WBToolbox.Native.UI
             {
                 if (preparedVideo != null && preparedVideo.Optimized)
                     VideoBackgroundOptimizer.DeleteTemporaryFile(preparedVideo.Path);
-                backgroundVideoImporting = false;
+                toolbox.backgroundVideoImporting = false;
+                if (!toolbox.closed)
+                    foreach (MainWindow window in AllWindows()) window.UpdateBackgroundSelectionButtons();
             }
         }
 
@@ -180,17 +161,7 @@ namespace WBToolbox.Native.UI
             settings.VideoCropY = 0;
             settings.VideoCropWidth = 1;
             settings.VideoCropHeight = 1;
-            StopBackgroundVideoRecovery();
-            videoFallbackVisible = false;
-            ApplyThemePalette();
-            backgroundVideo.CloseMedia();
-            backgroundImage.Source = null;
-            UpdateBackgroundLayerVisibility();
-            UpdateBackgroundOpacity();
-            UpdateBackgroundVideoPlayback();
-            SaveSettingsQuietly();
-            if (appearanceStatus != null) appearanceStatus.Text = GetBackgroundStatusText();
-            UpdateBackgroundSelectionButtons();
+            ApplyBackgroundToWindows(null);
         }
 
         private void SelectBuiltInBackgroundSkin(object sender, RoutedEventArgs args)
@@ -198,46 +169,71 @@ namespace WBToolbox.Native.UI
             settings.BackgroundMode = AppSettings.BackgroundBuiltInSkin;
             settings.CustomBackgroundPath = null;
             settings.CustomBackgroundIsVideo = false;
-            StopBackgroundVideoRecovery();
-            videoFallbackVisible = false;
+            ApplyBackgroundToWindows(SafeLoadAsset(DefaultBackgroundResource));
+        }
+
+        private void ApplyBackgroundToWindows(BitmapImage image)
+        {
+            // Imported images are frozen and can be reused without decoding
+            // the full resolution file for each new module.
             ApplyThemePalette();
+            foreach (MainWindow window in AllWindows()) window.SetBackgroundSource(image);
+            toolbox.SaveSettingsQuietly();
+        }
+
+        private void SetBackgroundSource(BitmapImage image, bool waitForImport = false)
+        {
+            StopBackgroundVideoRecovery();
             backgroundVideo.CloseMedia();
-            backgroundImage.Source = SafeLoadAsset(DefaultBackgroundResource);
+            videoFallbackVisible = settings.BackgroundMode == AppSettings.BackgroundCustomVideo;
+            backgroundImage.Source = videoFallbackVisible && image == null
+                ? SafeLoadAsset(DefaultBackgroundResource) : image;
+            if (videoFallbackVisible && !waitForImport)
+            {
+                try
+                {
+                    backgroundVideo.Open(settings.CustomBackgroundPath, GetSavedVideoCrop());
+                }
+                catch (Exception error)
+                {
+                    HandleBackgroundVideoFailed(backgroundVideo, new VideoPlaybackFailedEventArgs(error));
+                    return;
+                }
+            }
             UpdateBackgroundLayerVisibility();
             UpdateBackgroundOpacity();
             UpdateBackgroundVideoPlayback();
-            SaveSettingsQuietly();
             if (appearanceStatus != null) appearanceStatus.Text = GetBackgroundStatusText();
             UpdateBackgroundSelectionButtons();
         }
 
         private void ApplySavedBackground()
         {
-            StopBackgroundVideoRecovery();
-            videoFallbackVisible = false;
-            backgroundImage.Source = null;
-            backgroundVideo.CloseMedia();
+            Resources.MergedDictionaries.Add(skyResources);
+            if (IsDetached)
+            {
+                SetBackgroundSource(toolbox.backgroundImage.Source as BitmapImage, toolbox.backgroundVideoImporting);
+                return;
+            }
+            BitmapImage image = null;
             try
             {
                 if (settings.BackgroundMode == AppSettings.BackgroundBuiltInSkin)
                 {
-                    backgroundImage.Source = SafeLoadAsset(DefaultBackgroundResource);
+                    image = SafeLoadAsset(DefaultBackgroundResource);
                 }
                 else if (settings.BackgroundMode == AppSettings.BackgroundCustomVideo)
                 {
                     if (string.IsNullOrWhiteSpace(settings.CustomBackgroundPath) ||
                         !File.Exists(settings.CustomBackgroundPath))
                         throw new FileNotFoundException("未找到已保存的视频背景");
-                    videoFallbackVisible = true;
-                    backgroundImage.Source = SafeLoadAsset(DefaultBackgroundResource);
-                    backgroundVideo.Open(settings.CustomBackgroundPath, GetSavedVideoCrop());
                 }
                 else if (settings.BackgroundMode == AppSettings.BackgroundCustomImage)
                 {
                     if (string.IsNullOrWhiteSpace(settings.CustomBackgroundPath) ||
                         !File.Exists(settings.CustomBackgroundPath))
                         throw new FileNotFoundException("未找到已保存的图片背景");
-                    backgroundImage.Source = EmbeddedAssets.LoadFile(settings.CustomBackgroundPath);
+                    image = EmbeddedAssets.LoadFile(settings.CustomBackgroundPath);
                 }
             }
             catch (Exception error)
@@ -246,11 +242,9 @@ namespace WBToolbox.Native.UI
                 settings.BackgroundMode = AppSettings.BackgroundPlain;
                 settings.CustomBackgroundPath = null;
                 settings.CustomBackgroundIsVideo = false;
-                backgroundVideo.CloseMedia();
-                backgroundImage.Source = null;
+                ApplyThemePalette();
             }
-            ApplyThemePalette();
-            UpdateBackgroundLayerVisibility();
+            SetBackgroundSource(image);
         }
 
         private void UpdateBackgroundOpacity()
@@ -372,6 +366,7 @@ namespace WBToolbox.Native.UI
         {
             if (backgroundVideo == null) return;
             bool shouldPlay = settings.BackgroundMode == AppSettings.BackgroundCustomVideo &&
+                (!toolbox.backgroundVideoImporting || backgroundVideo.HasVideo) &&
                 !closed && loaded && IsVisible && WindowState != WindowState.Minimized &&
                 !miniTransitioning && !interactiveResize && !backgroundVideoDockPaused;
             backgroundVideo.SetPlaying(shouldPlay);
@@ -385,11 +380,12 @@ namespace WBToolbox.Native.UI
             if (backgroundAmbient != null)
             {
                 bool sky = settings.BackgroundMode == AppSettings.BackgroundBuiltInSkin;
-                if (sky)
-                    Application.Current.Resources[SkyBubbles.ResourceKey] = skyBubbles;
-                else
-                    Application.Current.Resources.Remove(SkyBubbles.ResourceKey);
-                skyBubbles.SetRunning(sky && !interactiveResize && !backgroundVideoDockPaused &&
+                if (sky && !skyResources.Contains(SkyBubbles.ResourceKey))
+                    skyResources[SkyBubbles.ResourceKey] = skyBubbles;
+                else if (!sky)
+                    skyResources.Remove(SkyBubbles.ResourceKey);
+                skyBubbles.SetRunning(sky && !closed && (!loaded || IsVisible) &&
+                    !interactiveResize && !backgroundVideoDockPaused &&
                     WindowState != WindowState.Minimized && !miniTransitioning && miniWindow == null);
                 // The sky layer replaces the four bobbing circles, not the stars.
                 for (int i = 0; i < 4; i++)
@@ -417,9 +413,10 @@ namespace WBToolbox.Native.UI
                 settings.BackgroundMode == AppSettings.BackgroundCustomVideo);
         }
 
-        private static void SetBackgroundButtonState(Button button, bool selected)
+        private void SetBackgroundButtonState(Button button, bool selected)
         {
             if (button == null) return;
+            button.IsEnabled = !toolbox.backgroundVideoImporting;
             button.SetResourceReference(
                 Control.BackgroundProperty,
                 selected ? UiFactory.AccentSoftBrush : UiFactory.SurfaceRaisedBrush);

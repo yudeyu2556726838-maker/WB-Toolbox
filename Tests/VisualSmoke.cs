@@ -225,6 +225,9 @@ namespace WBToolbox.Native.Tests
 
             CapturePopup(window, "modePopup", Path.Combine(outputDirectory, "06-mode-menu-dark.png"));
             CapturePopup(window, "appearancePopup", Path.Combine(outputDirectory, "07-appearance-dark.png"));
+            AssertCalculator(window, outputDirectory);
+            ShowMode(window, "pricing");
+            Wait(window.Dispatcher, 650);
 
             MethodInfo enterMiniMode = typeof(MainWindow).GetMethod("EnterMiniMode", BindingFlags.Instance | BindingFlags.NonPublic);
             FieldInfo miniWindowField = typeof(MainWindow).GetField("miniWindow", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -520,6 +523,7 @@ namespace WBToolbox.Native.Tests
             AssertDpiAwareBackgroundCache(window);
             AssertInteractiveResizePerformance(window);
             AssertEdgeDocking(window.Dispatcher);
+            AssertModuleWindows(window);
 
             if (args.Length > 1 && File.Exists(args[1]))
             {
@@ -533,8 +537,8 @@ namespace WBToolbox.Native.Tests
             }
 
             AssertVideoFailurePreservesPreference(window);
-
             window.Close();
+            AssertLastModuleClosesToolbox(settingsDirectory);
             application.Shutdown();
             Console.WriteLine(outputDirectory);
             return 0;
@@ -548,6 +552,112 @@ namespace WBToolbox.Native.Tests
                 throw new InvalidOperationException("未找到功能页切换入口");
             }
             showMode.Invoke(window, new object[] { mode });
+        }
+
+        private static void AssertCalculator(MainWindow window, string outputDirectory)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var modes = GetPrivateField<Dictionary<string, Button>>(window, "modeButtons", flags);
+            modes["calculator"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(window.Dispatcher, 650);
+            AssertActiveModeFitsViewport(window, "默认计算器页");
+            AssertHeaderCenters(window);
+            var keys = GetPrivateField<Dictionary<string, Button>>(window, "calculatorButtons", flags);
+            var display = GetPrivateField<TextBlock>(window, "calculatorDisplay", flags);
+            if (keys.Count != 20 || display.Text != "0" ||
+                GetPrivateField<Dictionary<string, MainWindow>>(window, "moduleWindows", flags).Count != 0)
+                throw new InvalidOperationException("计算器未在原窗口中正确初始化");
+            foreach (string key in new[] { "2", "0", "0", "+", "1", "5", "%", "=" })
+                keys[key].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (display.Text != "230")
+                throw new InvalidOperationException("计算器按钮输入与结果不匹配：" + display.Text);
+            Wait(window.Dispatcher, 300);
+            Capture(window, Path.Combine(outputDirectory, "03b-calculator-dark.png"));
+        }
+
+        private static void AssertModuleWindows(MainWindow window)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var buttons = GetPrivateField<Dictionary<string, Button>>(window, "detachButtons", flags);
+            var modules = GetPrivateField<Dictionary<string, MainWindow>>(window, "moduleWindows", flags);
+            ShowMode(window, "calculator");
+            var original = GetPrivateField<TextBlock>(window, "calculatorDisplay", flags);
+            foreach (string key in new[] { "currency", "translation", "pricing", "calculator" })
+                buttons[key].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(window.Dispatcher, 650);
+            if (modules.Count != 4 || !original.IsVisible || original.Text != "230")
+                throw new InvalidOperationException("打开四个独立窗口后主窗口页面或计算结果丢失");
+            foreach (var entry in modules)
+            {
+                MainWindow child = entry.Value;
+                var panels = GetPrivateField<Dictionary<string, FrameworkElement>>(child, "modePanels", flags);
+                if (child.Owner != null || !child.ShowInTaskbar || !panels[entry.Key].IsVisible ||
+                    GetPrivateField<string>(child, "activeMode", flags) != entry.Key)
+                    throw new InvalidOperationException("独立窗口未显示对应模块：" + entry.Key);
+            }
+
+            MainWindow calculator = modules["calculator"];
+            GetPrivateField<Button>(calculator, "builtInSkinButton", flags).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(window.Dispatcher, 180);
+            AssertSkyBubbles(window, true);
+            foreach (MainWindow child in modules.Values) AssertSkyBubbles(child, true);
+            var keys = GetPrivateField<Dictionary<string, Button>>(calculator, "calculatorButtons", flags);
+            var result = GetPrivateField<TextBlock>(calculator, "calculatorDisplay", flags);
+            keys["7"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (result.Text != "7" || original.Text != "230")
+                throw new InvalidOperationException("两个计算器窗口没有分别保留输入");
+            typeof(MainWindow).GetMethod("EnterMiniMode", flags).Invoke(calculator, null);
+            if (calculator.WindowState != WindowState.Minimized || !window.IsVisible)
+                throw new InvalidOperationException("独立窗口没有单独最小化到任务栏");
+            if (GetPrivateField<SkyBubbles>(calculator, "skyBubbles", flags).Running)
+                throw new InvalidOperationException("最小化没有暂停计算器的气泡");
+            AssertSkyBubbles(modules["pricing"], true);
+            buttons["calculator"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(window.Dispatcher, 160);
+            if (modules["calculator"] != calculator || calculator.WindowState != WindowState.Normal ||
+                !result.IsVisible || result.Text != "7")
+                throw new InvalidOperationException("再次独立打开没有恢复已有计算器及其输入");
+
+            var source = GetPrivateField<TextBox>(modules["translation"], "translationSource", flags);
+            source.Text = "独立窗口草稿";
+            window.Close();
+            Wait(window.Dispatcher, 120);
+            if (window.IsVisible || modules.Count != 4 || !source.IsVisible || !result.IsVisible)
+                throw new InvalidOperationException("关闭主窗口影响了独立模块");
+            AssertSkyBubbles(calculator, true);
+            GetPrivateField<Button>(calculator, "plainBackgroundButton", flags).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(window.Dispatcher, 160);
+            AssertSkyBubbles(modules["translation"], false);
+            calculator.Close();
+            if (modules.Count != 3 || modules.ContainsKey("calculator") || !source.IsVisible)
+                throw new InvalidOperationException("关闭计算器影响了其他独立模块");
+            GetPrivateField<Button>(modules["translation"], "modeToggleButton", flags)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(window.Dispatcher, 200);
+            if (!original.IsVisible || original.Text != "230" || !source.IsVisible || source.Text != "独立窗口草稿")
+                throw new InvalidOperationException("从独立窗口返回工具箱后输入丢失");
+            foreach (MainWindow child in new List<MainWindow>(modules.Values)) child.Close();
+            if (modules.Count != 0 || !window.IsVisible)
+                throw new InvalidOperationException("独立模块关闭后没有正确清理");
+            ShowMode(window, "currency");
+            Wait(window.Dispatcher, 650);
+        }
+
+        private static void AssertLastModuleClosesToolbox(string directory)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var main = new MainWindow(new SettingsStore(Path.Combine(directory, "exit-test")));
+            bool exited = false;
+            main.Closed += delegate { exited = true; };
+            main.Show();
+            var buttons = GetPrivateField<Dictionary<string, Button>>(main, "detachButtons", flags);
+            buttons["calculator"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var modules = GetPrivateField<Dictionary<string, MainWindow>>(main, "moduleWindows", flags);
+            main.Close();
+            if (exited || main.IsVisible) throw new InvalidOperationException("主窗口未保留最后一个工具窗口");
+            modules["calculator"].Close();
+            Wait(main.Dispatcher, 100);
+            if (!exited || modules.Count != 0) throw new InvalidOperationException("关闭最后一个工具窗口后主窗口未退出");
         }
 
         private static void AssertCurrencySummaryAndConversion(MainWindow window)

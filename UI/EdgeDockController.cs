@@ -78,6 +78,20 @@ namespace WBToolbox.Native.UI
             window.SizeChanged += SizeChanged;
         }
 
+        internal static Rect WorkAreaFor(Window anchor)
+        {
+            IntPtr hwnd = new WindowInteropHelper(anchor).Handle;
+            MonitorInfo info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+            NativeRect bounds;
+            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out bounds) ||
+                !GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref info)) return SystemParameters.WorkArea;
+            DpiScale dpi = VisualTreeHelper.GetDpi(anchor);
+            return new Rect(anchor.Left + (info.Work.Left - bounds.Left) / dpi.DpiScaleX,
+                anchor.Top + (info.Work.Top - bounds.Top) / dpi.DpiScaleY,
+                (info.Work.Right - info.Work.Left) / dpi.DpiScaleX,
+                (info.Work.Bottom - info.Work.Top) / dpi.DpiScaleY);
+        }
+
         internal void AttachToNearestEdge()
         {
             Detach();

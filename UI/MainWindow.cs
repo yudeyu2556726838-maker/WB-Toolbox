@@ -67,18 +67,25 @@ namespace WBToolbox.Native.UI
         }
 
         internal MainWindow(SettingsStore settingsStore)
+            : this(settingsStore, null, "currency")
+        {
+        }
+
+        private MainWindow(SettingsStore settingsStore, MainWindow primary, string key)
         {
             if (settingsStore == null)
             {
                 throw new ArgumentNullException("settingsStore");
             }
             this.settingsStore = settingsStore;
-            settings = settingsStore.Load();
-            ApplyThemePalette();
+            toolbox = primary ?? this;
+            activeMode = key;
+            settings = IsDetached ? toolbox.settings : settingsStore.Load();
+            if (!IsDetached) ApplyThemePalette();
 
-            Title = "WB Toolbox";
+            Title = IsDetached ? ModuleCaption(key) + " · WB Toolbox" : "WB Toolbox";
             Width = 400;
-            Height = Math.Min(PreferredCurrencyWindowHeight, Math.Max(420, SystemParameters.WorkArea.Height - 24));
+            Height = Math.Min(PreferredHeight(key), Math.Max(420, SystemParameters.WorkArea.Height - 24));
             MinWidth = 300;
             MinHeight = 420;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -199,9 +206,10 @@ namespace WBToolbox.Native.UI
             shellFrame.Child = innerFrame;
             InitializeTransitionHost();
 
-            BuildModePopup();
+            if (IsDetached) modePopup = new Popup();
+            else BuildModePopup();
             BuildAppearancePopup();
-            ShowMode("currency");
+            ShowMode(activeMode);
             return transitionHost;
         }
 
@@ -282,7 +290,7 @@ namespace WBToolbox.Native.UI
             // Reserve the same space for every mode's subtitle.
             brandCopy.Width = 120;
             brandCopy.VerticalAlignment = VerticalAlignment.Center;
-            TextBlock title = UiFactory.Text("WB Toolbox", 17, FontWeights.Bold);
+            TextBlock title = UiFactory.Text(IsDetached ? ModuleCaption(activeMode) : "WB Toolbox", 17, FontWeights.Bold);
             title.TextTrimming = TextTrimming.CharacterEllipsis;
             brandCopy.Children.Add(title);
             brandSubtitle = UiFactory.MutedText("CNY / RUB / USD / JPY", 11);
@@ -296,8 +304,10 @@ namespace WBToolbox.Native.UI
             actions.HorizontalAlignment = HorizontalAlignment.Center;
             actions.VerticalAlignment = VerticalAlignment.Center;
 
-            modeToggleButton = UiFactory.VectorIconButton(AppIcon.Exchange, "选择功能");
-            modeToggleButton.Click += ToggleModePopup;
+            modeToggleButton = UiFactory.VectorIconButton(IsDetached ? AppIcon.Home : AppIcon.Exchange,
+                IsDetached ? "返回 WB Toolbox 主窗口" : "选择功能或独立打开");
+            if (IsDetached) modeToggleButton.Click += delegate { toolbox.RestoreFromExternalActivation(); };
+            else modeToggleButton.Click += ToggleModePopup;
             AddChromeButton(actions, modeToggleButton);
 
             appearanceButton = UiFactory.VectorIconButton(AppIcon.Settings, "主题与背景");
@@ -308,11 +318,11 @@ namespace WBToolbox.Native.UI
             pinButton.Click += TogglePinned;
             AddChromeButton(actions, pinButton);
 
-            Button minimize = UiFactory.VectorIconButton(AppIcon.Minus, "最小化为置顶图标");
+            Button minimize = UiFactory.VectorIconButton(AppIcon.Minus, IsDetached ? "最小化到任务栏" : "最小化为置顶图标");
             minimize.Click += delegate { EnterMiniMode(); };
             AddChromeButton(actions, minimize);
 
-            Button close = UiFactory.VectorIconButton(AppIcon.Close, "关闭应用程序");
+            Button close = UiFactory.VectorIconButton(AppIcon.Close, "关闭当前窗口");
             close.Click += delegate { Close(); };
             AddChromeButton(actions, close);
 
@@ -324,13 +334,14 @@ namespace WBToolbox.Native.UI
         private void BuildModePopup()
         {
             StackPanel menu = new StackPanel();
-            AddModeOption(menu, "currency", "汇", "汇率换算");
-            AddModeOption(menu, "translation", "译", "四语翻译");
-            AddModeOption(menu, "pricing", "价", "WB 定价");
+            AddModeOption(menu, "currency", "汇");
+            AddModeOption(menu, "translation", "译");
+            AddModeOption(menu, "pricing", "价");
+            AddModeOption(menu, "calculator", "算");
 
             Border surface = new GlassBorder();
-            surface.Width = 166;
-            surface.Padding = new Thickness(7);
+            surface.Width = 232;
+            surface.Padding = new Thickness(8);
             surface.CornerRadius = new CornerRadius(16);
             surface.BorderThickness = new Thickness(1);
             surface.SetResourceReference(Border.BackgroundProperty, UiFactory.PopupBrush);
@@ -347,10 +358,11 @@ namespace WBToolbox.Native.UI
             modePopup = new Popup();
             modePopup.PlacementTarget = modeToggleButton;
             modePopup.Placement = PlacementMode.Bottom;
-            modePopup.HorizontalOffset = -8;
+            modePopup.HorizontalOffset = -48;
             modePopup.VerticalOffset = 5;
             modePopup.AllowsTransparency = true;
             modePopup.StaysOpen = false;
+            surface.Resources.MergedDictionaries.Add(skyResources);
             modePopup.Child = surface;
             modePopup.Opened += delegate
             {
@@ -358,9 +370,13 @@ namespace WBToolbox.Native.UI
             };
         }
 
-        private void AddModeOption(Panel host, string key, string glyph, string caption)
+        private void AddModeOption(Panel host, string key, string glyph)
         {
-            Grid content = new Grid();
+            string caption = ModuleCaption(key);
+            Grid row = new Grid { Margin = new Thickness(0, host.Children.Count == 0 ? 0 : 6, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid content = new Grid { Width = 96 };
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
@@ -383,14 +399,31 @@ namespace WBToolbox.Native.UI
             Button option = UiFactory.Button(string.Empty, false);
             option.Content = content;
             option.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            option.Margin = new Thickness(0, 0, 0, key == "pricing" ? 0 : 5);
+            option.Margin = new Thickness(0, 0, 6, 0);
+            option.ToolTip = "在当前窗口切换到" + caption;
+            System.Windows.Automation.AutomationProperties.SetName(option, caption);
             option.Click += delegate
             {
                 modePopup.IsOpen = false;
                 ShowMode(key);
             };
-            host.Children.Add(option);
+            row.Children.Add(option);
             modeButtons[key] = option;
+
+            Button detach = UiFactory.Button("独立打开", false);
+            detach.Width = 80;
+            detach.Padding = new Thickness(4, 0, 4, 0);
+            detach.FontSize = 12;
+            detach.Click += delegate
+            {
+                modePopup.IsOpen = false;
+                OpenModuleWindow(key);
+            };
+            Grid.SetColumn(detach, 1);
+            row.Children.Add(detach);
+            detachButtons[key] = detach;
+            UpdateDetachButton(key);
+            host.Children.Add(row);
         }
 
         private void BuildAppearancePopup()
@@ -498,6 +531,7 @@ namespace WBToolbox.Native.UI
             appearancePopup.VerticalOffset = 5;
             appearancePopup.AllowsTransparency = true;
             appearancePopup.StaysOpen = false;
+            surface.Resources.MergedDictionaries.Add(skyResources);
             appearancePopup.Child = surface;
             appearancePopup.Opened += delegate
             {
@@ -515,11 +549,15 @@ namespace WBToolbox.Native.UI
             }, delegate(bool paused)
             {
                 backgroundVideoDockPaused = paused;
-                if (paused) Motion.PauseContinuousIn(shellFrame);
+                if (paused)
+                {
+                    Motion.PauseContinuousIn(shellFrame);
+                    PauseCurrencyFeature();
+                }
                 else if (!closed && !interactiveResize && !miniTransitioning)
                 {
                     Motion.ResumeContinuousIn(shellFrame);
-                    if (loaded && activeMode == "currency") ResumeCurrencyFeatureInBackground();
+                    if (loaded && NeedsRates) ResumeCurrencyFeatureInBackground();
                 }
                 UpdateBackgroundVideoPlayback();
             });
@@ -527,7 +565,7 @@ namespace WBToolbox.Native.UI
             UpdateBackgroundCacheScale(VisualTreeHelper.GetDpi(this));
             Motion.SpringIn(shellFrame, true);
             UpdateBackgroundVideoPlayback();
-            if (activeMode == "currency")
+            if (NeedsRates)
             {
                 await ResumeCurrencyFeatureAsync();
             }
@@ -548,7 +586,7 @@ namespace WBToolbox.Native.UI
         private void TogglePinned(object sender, RoutedEventArgs args)
         {
             Topmost = !Topmost;
-            settings.WindowPinned = Topmost;
+            if (!IsDetached) settings.WindowPinned = Topmost;
             pinButton.ToolTip = Topmost ? "取消窗口置顶" : "固定在所有窗口最前";
             pinButton.SetResourceReference(Control.BackgroundProperty, Topmost ? UiFactory.AccentSoftBrush : UiFactory.SurfaceRaisedBrush);
             SaveSettingsQuietly();
@@ -560,12 +598,15 @@ namespace WBToolbox.Native.UI
         {
             settings.DarkTheme = !settings.DarkTheme;
             ApplyThemePalette();
-            if (yandexWeb != null) yandexWeb.SetDark(settings.DarkTheme);
-            UpdateBackgroundLayerVisibility();
-            UpdateBackgroundOpacity();
-            themeButton.Content = settings.DarkTheme ? "☀ 日间" : "☾ 夜间";
-            if (appearanceStatus != null) appearanceStatus.Text = GetBackgroundStatusText();
-            RefreshModeButtonStyles();
+            foreach (MainWindow window in AllWindows())
+            {
+                if (window.yandexWeb != null) window.yandexWeb.SetDark(settings.DarkTheme);
+                window.UpdateBackgroundLayerVisibility();
+                window.UpdateBackgroundOpacity();
+                window.themeButton.Content = settings.DarkTheme ? "☀ 日间" : "☾ 夜间";
+                window.appearanceStatus.Text = window.GetBackgroundStatusText();
+                window.RefreshModeButtonStyles();
+            }
             SaveSettingsQuietly();
             Motion.Pop(themeButton);
         }
@@ -593,6 +634,11 @@ namespace WBToolbox.Native.UI
 
         private void EnterMiniMode()
         {
+            if (IsDetached)
+            {
+                WindowState = WindowState.Minimized;
+                return;
+            }
             if (closed || miniWindow != null || miniTransitioning)
             {
                 return;
@@ -718,7 +764,7 @@ namespace WBToolbox.Native.UI
                 Motion.ResumeContinuousIn(shellFrame);
                 UpdateBackgroundVideoPlayback();
                 Activate();
-                if (activeMode == "currency")
+                if (NeedsRates)
                 {
                     ResumeCurrencyFeatureInBackground();
                 }
@@ -758,7 +804,10 @@ namespace WBToolbox.Native.UI
             }
             if (!IsVisible)
             {
+                hiddenByClose = false;
                 Show();
+                Motion.ResumeContinuousIn(shellFrame);
+                if (NeedsRates) ResumeCurrencyFeatureInBackground();
             }
             if (WindowState == WindowState.Minimized)
             {
@@ -815,7 +864,7 @@ namespace WBToolbox.Native.UI
             }
             Motion.ResumeContinuousIn(shellFrame);
             Activate();
-            if (activeMode == "currency")
+            if (NeedsRates)
             {
                 ResumeCurrencyFeatureInBackground();
             }
@@ -881,14 +930,30 @@ namespace WBToolbox.Native.UI
                     return;
                 }
                 Motion.ResumeContinuousIn(shellFrame);
-                if (activeMode == "currency") ResumeCurrencyFeatureInBackground();
+                if (NeedsRates) ResumeCurrencyFeatureInBackground();
                 UpdateBackgroundVideoPlayback();
             }
         }
 
         private void HandleClosing(object sender, System.ComponentModel.CancelEventArgs args)
         {
+            modePopup.IsOpen = false;
+            appearancePopup.IsOpen = false;
+            if (pricingCategoryPopup != null) pricingCategoryPopup.IsOpen = false;
+            if (pricingCategorySearchTimer != null) pricingCategorySearchTimer.Stop();
+            // Keep the single-instance activation target until the last tool is closed.
+            if (!IsDetached && moduleWindows.Count > 0 && !Application.Current.Dispatcher.HasShutdownStarted)
+            {
+                args.Cancel = true;
+                hiddenByClose = true;
+                if (edgeDock != null) edgeDock.Detach();
+                PauseCurrencyFeature();
+                Motion.PauseContinuousIn(shellFrame);
+                Hide();
+                return;
+            }
             closed = true;
+            skyBubbles.SetRunning(false);
             if (edgeDock != null) edgeDock.Dispose();
             CloseCurrencyFeature();
             CloseTranslationFeature();
@@ -933,6 +998,11 @@ namespace WBToolbox.Native.UI
 
         private void HandleShortcutKeys(object sender, KeyEventArgs args)
         {
+            if (activeMode == "calculator" && !modePopup.IsOpen && !appearancePopup.IsOpen)
+            {
+                HandleCalculatorKey(args);
+                if (args.Handled) return;
+            }
             if (args.Key == Key.Escape)
             {
                 modePopup.IsOpen = false;
@@ -959,6 +1029,11 @@ namespace WBToolbox.Native.UI
                 ShowMode("pricing");
                 args.Handled = true;
             }
+            else if (args.Key == Key.D4 || args.Key == Key.NumPad4)
+            {
+                ShowMode("calculator");
+                args.Handled = true;
+            }
             else if (args.Key == Key.M)
             {
                 EnterMiniMode();
@@ -980,11 +1055,17 @@ namespace WBToolbox.Native.UI
             {
                 return BuildPricingPanel();
             }
+            if (key == "calculator") return BuildCalculatorPanel();
             throw new ArgumentOutOfRangeException("key", key, "未知功能页");
         }
 
         private void ShowMode(string key)
         {
+            if (IsDetached && key != activeMode)
+            {
+                toolbox.OpenModuleWindow(key);
+                return;
+            }
             string previousMode = activeMode;
             FrameworkElement requestedPanel;
             if (!modePanels.TryGetValue(key, out requestedPanel))
@@ -1021,7 +1102,7 @@ namespace WBToolbox.Native.UI
                 Motion.SpringIn(requestedPanel, false);
             }
 
-            if (key == "currency" && loaded && IsVisible)
+            if (NeedsRates && loaded && IsVisible)
             {
                 ResumeCurrencyFeatureInBackground();
             }
@@ -1035,21 +1116,27 @@ namespace WBToolbox.Native.UI
         {
             if (key == "currency")
             {
-                modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Exchange);
+                if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Exchange);
                 brandSubtitle.Text = "CNY / RUB / USD / JPY";
                 footerStatus.Text = "仅供参考 · MOEX 行情 · CBR 备用";
             }
             else if (key == "translation")
             {
-                modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Languages);
+                if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Languages);
                 brandSubtitle.Text = "ZH / RU / EN / JP";
                 footerStatus.Text = yandexWeb == null ? "中俄英日互译 · Ctrl + Enter 翻译" : "Yandex 网页版 · 在网页内输入和复制";
             }
-            else
+            else if (key == "pricing")
             {
-                modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Calculator);
+                if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.PriceTag);
                 brandSubtitle.Text = "WILDBERRIES / DPX";
                 footerStatus.Text = "DPX 东莞自发货定价参考";
+            }
+            else
+            {
+                if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Calculator);
+                brandSubtitle.Text = "CALCULATOR";
+                footerStatus.Text = "Enter 计算 · Esc 清空 · Ctrl+C 复制结果";
             }
         }
 

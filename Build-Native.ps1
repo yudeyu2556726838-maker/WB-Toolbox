@@ -5,7 +5,7 @@ $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $wpfFramework = Join-Path $framework 'WPF'
 $root = $PSScriptRoot
 $outputDirectory = Join-Path $root 'dist'
-$outputFile = Join-Path $outputDirectory 'WB-Toolbox-v4.0.0-alpha.51.exe'
+$outputFile = Join-Path $outputDirectory 'WB-Toolbox-v4.0.0-alpha.52.exe'
 $icon = Join-Path $root 'Assets\WBToolbox.ico'
 
 if (-not (Test-Path -LiteralPath $compiler)) {
@@ -24,6 +24,7 @@ $sources = @(
     Join-Path $root 'Diagnostics\CrashLogger.cs'
     Join-Path $root 'Core\CurrencyModels.cs'
     Join-Path $root 'Core\NumericInput.cs'
+    Join-Path $root 'Core\Calculator.cs'
     Join-Path $root 'Core\PricingEngine.cs'
     Join-Path $root 'Core\CommissionCatalog.cs'
     Join-Path $root 'Infrastructure\SingleInstanceCoordinator.cs'
@@ -47,6 +48,8 @@ $sources = @(
     Join-Path $root 'UI\MainWindow.Currency.cs'
     Join-Path $root 'UI\MainWindow.Translation.cs'
     Join-Path $root 'UI\YandexWebPanel.cs'
+    Join-Path $root 'UI\MainWindow.Modules.cs'
+    Join-Path $root 'UI\MainWindow.Calculator.cs'
     Join-Path $root 'UI\MainWindow.Pricing.cs'
 )
 

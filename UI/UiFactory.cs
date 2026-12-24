@@ -15,6 +15,8 @@ namespace WBToolbox.Native.UI
         Exchange,
         Languages,
         Calculator,
+        PriceTag,
+        Home,
         Settings,
         Pin,
         Minus,
@@ -615,6 +617,15 @@ namespace WBToolbox.Native.UI
             else if (icon == AppIcon.Languages)
             {
                 geometry.Children.Add(Geometry.Parse("M 5,8 L 11,14 M 4,14 L 10,8 L 12,5 M 2,5 L 14,5 M 7,2 L 8,2 M 22,22 L 17,12 L 12,22 M 14,18 L 20,18"));
+            }
+            else if (icon == AppIcon.PriceTag)
+            {
+                geometry.Children.Add(Geometry.Parse("M 3,3 L 12,3 L 21,12 L 12,21 L 3,12 Z"));
+                geometry.Children.Add(new EllipseGeometry(new Point(8, 8), 1.5, 1.5));
+            }
+            else if (icon == AppIcon.Home)
+            {
+                geometry.Children.Add(Geometry.Parse("M 2,11 L 12,3 L 22,11 M 5,9 L 5,21 L 10,21 L 10,14 L 14,14 L 14,21 L 19,21 L 19,9"));
             }
             else if (icon == AppIcon.Calculator)
             {

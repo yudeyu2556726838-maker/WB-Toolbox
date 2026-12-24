@@ -172,9 +172,9 @@ namespace WBToolbox.Native.UI
             pricingCommissionRate.TextChanged += delegate
             {
                 UpdatePricingCategoryRateStatus();
-                RenderPricing();
+                RenderPricing(true);
             };
-            pricingProfitRate.TextChanged += delegate { RenderPricing(); };
+            pricingProfitRate.TextChanged += delegate { RenderPricing(true); };
             pricingCommissionRate.LostFocus += delegate { SaveSettingsQuietly(); };
             pricingProfitRate.LostFocus += delegate { SaveSettingsQuietly(); };
             RestorePricingCategorySelection();
@@ -243,6 +243,7 @@ namespace WBToolbox.Native.UI
             popupSurface.Padding = new Thickness(3);
             popupSurface.CornerRadius = new CornerRadius(10);
             popupSurface.BorderThickness = new Thickness(1);
+            popupSurface.Resources.MergedDictionaries.Add(skyResources);
             popupSurface.SetResourceReference(Border.BackgroundProperty, UiFactory.PopupBrush);
             popupSurface.SetResourceReference(Border.BorderBrushProperty, UiFactory.InputBorderBrush);
             popupSurface.SetBinding(FrameworkElement.WidthProperty,
@@ -545,7 +546,7 @@ namespace WBToolbox.Native.UI
             return box;
         }
 
-        private void RenderPricing()
+        private void RenderPricing(bool saveRates = false)
         {
             if (pricingWeight == null)
             {
@@ -570,8 +571,12 @@ namespace WBToolbox.Native.UI
                 ClearPricing("平台佣金、利润与 1.5% 提现费率之和必须小于 100%");
                 return;
             }
-            settings.PricingCommissionRate = commissionRate;
-            settings.PricingProfitRate = profitRate;
+            if (saveRates)
+            {
+                settings.PricingCategoryKey = selectedPricingCategory == null ? null : selectedPricingCategory.Key;
+                settings.PricingCommissionRate = commissionRate;
+                settings.PricingProfitRate = profitRate;
+            }
 
             if (!NumericInput.TryReadNonNegative(pricingWeight.Text, out weight) ||
                 !NumericInput.TryReadNonNegative(pricingPurchase.Text, out purchase))
