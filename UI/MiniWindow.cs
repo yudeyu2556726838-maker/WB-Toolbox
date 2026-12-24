@@ -13,9 +13,9 @@ namespace WBToolbox.Native.UI
     internal sealed class MiniWindow : Window
     {
         internal const double WindowSize = 88;
+        internal event Action DragFinished;
 
         private readonly Action restoreAction;
-        private readonly FrameworkElement surface;
         private readonly FrameworkElement transitionLayer;
         private readonly Image icon;
         private Point dragPointerOrigin;
@@ -26,10 +26,11 @@ namespace WBToolbox.Native.UI
         private bool interactive = true;
         private bool allowClose;
 
-        internal MiniWindow(Action restoreAction)
+        internal MiniWindow(Action restoreAction, MainWindow.ModuleInfo module)
         {
             this.restoreAction = restoreAction;
-            Title = "WB Toolbox Mini";
+            string caption = module == null ? "WB Toolbox" : module.Caption;
+            Title = module == null ? "WB Toolbox Mini" : caption + " · 悬浮图标";
             Width = WindowSize;
             Height = WindowSize;
             MinWidth = WindowSize;
@@ -48,7 +49,6 @@ namespace WBToolbox.Native.UI
             Grid transitionLayer = new Grid();
             this.transitionLayer = transitionLayer;
             Border surface = new Border();
-            this.surface = surface;
             surface.Margin = new Thickness(4);
             surface.CornerRadius = new CornerRadius(23);
             surface.BorderThickness = new Thickness(1);
@@ -71,21 +71,78 @@ namespace WBToolbox.Native.UI
             restore.Background = Brushes.Transparent;
             restore.BorderThickness = new Thickness(0);
             restore.Cursor = Cursors.Hand;
-            restore.ToolTip = "拖动图标，单击恢复 WB Toolbox";
-            AutomationProperties.SetName(restore, "恢复 WB Toolbox");
-            AutomationProperties.SetHelpText(restore, "按住鼠标拖动位置，单击恢复主窗口");
+            restore.ToolTip = "拖动图标，单击恢复 " + caption;
+            AutomationProperties.SetName(restore, "恢复 " + caption);
+            AutomationProperties.SetHelpText(restore, "按住鼠标拖动位置，单击恢复" + caption);
             restore.FocusVisualStyle = null;
             restore.Template = CreateTransparentButtonTemplate();
-            Image icon = new Image();
-            this.icon = icon;
-            icon.Source = EmbeddedAssets.Load("WBToolbox.Native.Assets.icon-mini.png");
-            icon.Stretch = Stretch.UniformToFill;
-            RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
-            UiFactory.ClipToRoundedRectangle(icon, 18);
-            restore.Content = icon;
+            if (module == null)
+            {
+                icon = new Image();
+                icon.Source = EmbeddedAssets.Load("WBToolbox.Native.Assets.icon-mini.png");
+                icon.Stretch = Stretch.UniformToFill;
+                RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+                restore.Content = icon;
+            }
+            else
+            {
+                restore.Content = CreateModuleBadge(module);
+            }
             restore.Click += delegate { Restore(); };
             layout.Children.Add(restore);
+            UiFactory.ClipToRoundedRectangle(layout, module == null ? 18 : 20);
 
+            if (module == null) AddShine(layout);
+
+            transitionLayer.Children.Add(surface);
+            Border contentSurface = new Border();
+            contentSurface.Margin = new Thickness(4);
+            contentSurface.CornerRadius = new CornerRadius(23);
+            contentSurface.BorderThickness = new Thickness(1);
+            contentSurface.BorderBrush = Brushes.Transparent;
+            contentSurface.Padding = new Thickness(module == null ? 5 : 2);
+            contentSurface.ClipToBounds = true;
+            contentSurface.Child = layout;
+            transitionLayer.Children.Add(contentSurface);
+            Content = transitionLayer;
+            PreviewMouseLeftButtonDown += HandlePointerDown;
+            PreviewMouseMove += HandlePointerMove;
+            PreviewMouseLeftButtonUp += HandlePointerUp;
+            LostMouseCapture += delegate
+            {
+                pointerPressed = false;
+                dragging = false;
+            };
+            Closing += HandleClosing;
+            Loaded += delegate { restore.Focus(); };
+        }
+
+        private static Border CreateModuleBadge(MainWindow.ModuleInfo module)
+        {
+            TextBlock glyph = new TextBlock
+            {
+                Text = module.Glyph,
+                FontFamily = new FontFamily("Microsoft YaHei UI, Microsoft YaHei"),
+                FontWeight = FontWeights.Bold,
+                FontSize = 38,
+                Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            TextOptions.SetTextFormattingMode(glyph, TextFormattingMode.Display);
+            TextOptions.SetTextHintingMode(glyph, TextHintingMode.Fixed);
+            return new Border
+            {
+                Background = new LinearGradientBrush(module.Accent, Color.FromRgb(17, 32, 58), 65),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(20),
+                Child = glyph
+            };
+        }
+
+        private static void AddShine(Grid layout)
+        {
             Border shine = new Border();
             shine.Width = 24;
             shine.HorizontalAlignment = HorizontalAlignment.Left;
@@ -100,30 +157,8 @@ namespace WBToolbox.Native.UI
                 Color.FromArgb(155, 255, 255, 255),
                 0);
             layout.Children.Add(shine);
-
-            transitionLayer.Children.Add(surface);
-            Border contentSurface = new Border();
-            contentSurface.Margin = new Thickness(4);
-            contentSurface.CornerRadius = new CornerRadius(23);
-            contentSurface.BorderThickness = new Thickness(1);
-            contentSurface.BorderBrush = Brushes.Transparent;
-            contentSurface.Padding = new Thickness(5);
-            contentSurface.ClipToBounds = true;
-            contentSurface.Child = layout;
-            transitionLayer.Children.Add(contentSurface);
-            Content = transitionLayer;
-            PreviewMouseLeftButtonDown += HandlePointerDown;
-            PreviewMouseMove += HandlePointerMove;
-            PreviewMouseLeftButtonUp += HandlePointerUp;
-            LostMouseCapture += delegate
+            shine.Loaded += delegate
             {
-                pointerPressed = false;
-                dragging = false;
-            };
-            Closing += HandleClosing;
-            Loaded += delegate
-            {
-                restore.Focus();
                 DoubleAnimation sweep = new DoubleAnimation(-32, 108, TimeSpan.FromSeconds(3.2));
                 sweep.RepeatBehavior = RepeatBehavior.Forever;
                 sweep.EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut };
@@ -134,7 +169,7 @@ namespace WBToolbox.Native.UI
 
         internal void Restore()
         {
-            if (restoreStarted)
+            if (restoreStarted || !interactive)
             {
                 return;
             }
@@ -142,7 +177,7 @@ namespace WBToolbox.Native.UI
             restoreStarted = true;
             IsHitTestVisible = false;
             restoreAction();
-            Motion.BlurImageOut(icon);
+            if (icon != null) Motion.BlurImageOut(icon);
             Motion.FadeScaleOut(transitionLayer, 0.82, delegate { CloseImmediately(); });
         }
 
@@ -260,12 +295,14 @@ namespace WBToolbox.Native.UI
 
         private void ReleasePointer()
         {
+            bool moved = dragging;
             pointerPressed = false;
             dragging = false;
             if (IsMouseCaptured)
             {
                 ReleaseMouseCapture();
             }
+            if (moved && !restoreStarted && DragFinished != null) DragFinished();
         }
 
         private Point GetScreenPoint(Point pointInWindow)

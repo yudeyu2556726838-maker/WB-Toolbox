@@ -83,7 +83,7 @@ namespace WBToolbox.Native.UI
             settings = IsDetached ? toolbox.settings : settingsStore.Load();
             if (!IsDetached) ApplyThemePalette();
 
-            Title = IsDetached ? ModuleCaption(key) + " · WB Toolbox" : "WB Toolbox";
+            Title = IsDetached ? ModuleFor(key).Caption + " · WB Toolbox" : "WB Toolbox";
             Width = 400;
             Height = Math.Min(PreferredHeight(key), Math.Max(420, SystemParameters.WorkArea.Height - 24));
             MinWidth = 300;
@@ -290,7 +290,7 @@ namespace WBToolbox.Native.UI
             // Reserve the same space for every mode's subtitle.
             brandCopy.Width = 120;
             brandCopy.VerticalAlignment = VerticalAlignment.Center;
-            TextBlock title = UiFactory.Text(IsDetached ? ModuleCaption(activeMode) : "WB Toolbox", 17, FontWeights.Bold);
+            TextBlock title = UiFactory.Text(IsDetached ? ModuleFor(activeMode).Caption : "WB Toolbox", 17, FontWeights.Bold);
             title.TextTrimming = TextTrimming.CharacterEllipsis;
             brandCopy.Children.Add(title);
             brandSubtitle = UiFactory.MutedText("CNY / RUB / USD / JPY", 11);
@@ -318,7 +318,9 @@ namespace WBToolbox.Native.UI
             pinButton.Click += TogglePinned;
             AddChromeButton(actions, pinButton);
 
-            Button minimize = UiFactory.VectorIconButton(AppIcon.Minus, IsDetached ? "最小化到任务栏" : "最小化为置顶图标");
+            Button minimize = UiFactory.VectorIconButton(AppIcon.Minus, IsDetached
+                ? "最小化为「" + ModuleFor(activeMode).Glyph + "」悬浮图标 (Ctrl+M)"
+                : "最小化为置顶图标 (Ctrl+M)");
             minimize.Click += delegate { EnterMiniMode(); };
             AddChromeButton(actions, minimize);
 
@@ -334,10 +336,7 @@ namespace WBToolbox.Native.UI
         private void BuildModePopup()
         {
             StackPanel menu = new StackPanel();
-            AddModeOption(menu, "currency", "汇");
-            AddModeOption(menu, "translation", "译");
-            AddModeOption(menu, "pricing", "价");
-            AddModeOption(menu, "calculator", "算");
+            foreach (ModuleInfo module in Modules) AddModeOption(menu, module);
 
             Border surface = new GlassBorder();
             surface.Width = 232;
@@ -370,9 +369,10 @@ namespace WBToolbox.Native.UI
             };
         }
 
-        private void AddModeOption(Panel host, string key, string glyph)
+        private void AddModeOption(Panel host, ModuleInfo module)
         {
-            string caption = ModuleCaption(key);
+            string key = module.Key;
+            string caption = module.Caption;
             Grid row = new Grid { Margin = new Thickness(0, host.Children.Count == 0 ? 0 : 6, 0, 0) };
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -385,7 +385,7 @@ namespace WBToolbox.Native.UI
             mark.Height = 25;
             mark.CornerRadius = new CornerRadius(8);
             mark.SetResourceReference(Border.BackgroundProperty, UiFactory.AccentSoftBrush);
-            TextBlock icon = UiFactory.Text(glyph, 13, FontWeights.Bold);
+            TextBlock icon = UiFactory.Text(module.Glyph, 13, FontWeights.Bold);
             icon.HorizontalAlignment = HorizontalAlignment.Center;
             icon.VerticalAlignment = VerticalAlignment.Center;
             mark.Child = icon;
@@ -634,11 +634,6 @@ namespace WBToolbox.Native.UI
 
         private void EnterMiniMode()
         {
-            if (IsDetached)
-            {
-                WindowState = WindowState.Minimized;
-                return;
-            }
             if (closed || miniWindow != null || miniTransitioning)
             {
                 return;
@@ -654,9 +649,10 @@ namespace WBToolbox.Native.UI
             mainBoundsBeforeMini = GetWindowBoundsForMiniTransition();
             Rect miniBounds = GetSavedMiniBounds();
 
-            miniWindow = new MiniWindow(RestoreFromMini);
+            miniWindow = new MiniWindow(RestoreFromMini, IsDetached ? ModuleFor(activeMode) : null);
             miniWindow.Left = miniBounds.Left;
             miniWindow.Top = miniBounds.Top;
+            miniWindow.DragFinished += HandleMiniDragFinished;
             AnimateMainIntoMini(miniBounds);
         }
 
@@ -884,31 +880,77 @@ namespace WBToolbox.Native.UI
 
         private Rect GetSavedMiniBounds()
         {
-            Point desired = settings.HasMiniPosition
-                ? new Point(settings.MiniLeft, settings.MiniTop)
-                : new Point(mainBoundsBeforeMini.Right - MiniWindow.WindowSize, mainBoundsBeforeMini.Top);
-            Point clamped = ClampMiniPosition(desired);
-            RememberMiniPosition(clamped);
-            return new Rect(clamped.X, clamped.Y, MiniWindow.WindowSize, MiniWindow.WindowSize);
+            Point desired = new Point(mainBoundsBeforeMini.Right - MiniWindow.WindowSize, mainBoundsBeforeMini.Top);
+            MiniPosition saved;
+            if (!IsDetached && settings.HasMiniPosition)
+                desired = new Point(settings.MiniLeft, settings.MiniTop);
+            else if (IsDetached && settings.ModuleMiniPositions != null &&
+                settings.ModuleMiniPositions.TryGetValue(activeMode, out saved) && saved != null &&
+                !double.IsNaN(saved.Left) && !double.IsNaN(saved.Top))
+                desired = new Point(saved.Left, saved.Top);
+            Point position = FindFreeMiniPosition(desired, EdgeDockController.WorkAreaFor(this));
+            RememberMiniPosition(position);
+            return new Rect(position.X, position.Y, MiniWindow.WindowSize, MiniWindow.WindowSize);
         }
 
-        private static Point ClampMiniPosition(Point desired)
+        private void HandleMiniDragFinished()
         {
-            double maximumLeft = SystemParameters.VirtualScreenLeft +
-                SystemParameters.VirtualScreenWidth - MiniWindow.WindowSize;
-            double maximumTop = SystemParameters.VirtualScreenTop +
-                SystemParameters.VirtualScreenHeight - MiniWindow.WindowSize;
-            return new Point(
-                Math.Min(Math.Max(SystemParameters.VirtualScreenLeft, desired.X), maximumLeft),
-                Math.Min(Math.Max(SystemParameters.VirtualScreenTop, desired.Y), maximumTop));
+            Point position = FindFreeMiniPosition(new Point(miniWindow.Left, miniWindow.Top),
+                EdgeDockController.WorkAreaFor(miniWindow));
+            miniWindow.Left = position.X;
+            miniWindow.Top = position.Y;
+            RememberMiniPosition(position);
+        }
+
+        private Point FindFreeMiniPosition(Point desired, Rect area)
+        {
+            const double size = MiniWindow.WindowSize;
+            desired.X = Math.Max(area.Left, Math.Min(desired.X, area.Right - size));
+            desired.Y = Math.Max(area.Top, Math.Min(desired.Y, area.Bottom - size));
+            // With at most four neighbours, try their edges and keep the nearest free slot.
+            var occupied = new List<Point>();
+            var xs = new List<double> { desired.X };
+            var ys = new List<double> { desired.Y };
+            foreach (MainWindow other in AllWindows())
+            {
+                MiniWindow icon = other.miniWindow;
+                if (other == this || icon == null || !icon.IsVisible) continue;
+                occupied.Add(new Point(icon.Left, icon.Top));
+                xs.Add(icon.Left - size - 2);
+                xs.Add(icon.Left + size + 2);
+                ys.Add(icon.Top + size + 2);
+                ys.Add(icon.Top - size - 2);
+            }
+            Point best = desired;
+            double distance = double.PositiveInfinity;
+            foreach (double x in xs)
+            foreach (double y in ys)
+            {
+                Point candidate = new Point(x, y);
+                double d = (candidate - desired).LengthSquared;
+                if (d >= distance || !area.Contains(new Rect(x, y, size, size))) continue;
+                if (occupied.Exists(p => Math.Abs(x - p.X) < size && Math.Abs(y - p.Y) < size)) continue;
+                if (d == 0) return candidate;
+                best = candidate;
+                distance = d;
+            }
+            return best;
         }
 
         private void RememberMiniPosition(Point position)
         {
-            Point clamped = ClampMiniPosition(position);
-            settings.HasMiniPosition = true;
-            settings.MiniLeft = clamped.X;
-            settings.MiniTop = clamped.Y;
+            if (IsDetached)
+            {
+                if (settings.ModuleMiniPositions == null)
+                    settings.ModuleMiniPositions = new Dictionary<string, MiniPosition>();
+                settings.ModuleMiniPositions[activeMode] = new MiniPosition { Left = position.X, Top = position.Y };
+            }
+            else
+            {
+                settings.HasMiniPosition = true;
+                settings.MiniLeft = position.X;
+                settings.MiniTop = position.Y;
+            }
             SaveSettingsQuietly();
         }
 

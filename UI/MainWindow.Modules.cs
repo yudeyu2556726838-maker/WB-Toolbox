@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace WBToolbox.Native.UI
 {
@@ -16,16 +17,36 @@ namespace WBToolbox.Native.UI
         private bool IsDetached { get { return toolbox != this; } }
         private bool NeedsRates { get { return activeMode == "currency" || activeMode == "pricing"; } }
 
-        private static string ModuleCaption(string key)
+        internal sealed class ModuleInfo
         {
-            switch (key)
+            internal readonly string Key;
+            internal readonly string Caption;
+            internal readonly string Glyph;
+            internal readonly Color Accent;
+
+            internal ModuleInfo(string key, string caption, string glyph, Color accent)
             {
-                case "currency": return "汇率换算";
-                case "translation": return "四语翻译";
-                case "pricing": return "WB 定价";
-                case "calculator": return "计算器";
-                default: throw new ArgumentOutOfRangeException("key");
+                Key = key;
+                Caption = caption;
+                Glyph = glyph;
+                Accent = accent;
             }
+        }
+
+        // The menu and the floating icons always use the same short names.
+        private static readonly ModuleInfo[] Modules =
+        {
+            new ModuleInfo("currency", "汇率换算", "汇", Color.FromRgb(42, 105, 185)),
+            new ModuleInfo("translation", "四语翻译", "译", Color.FromRgb(123, 85, 192)),
+            new ModuleInfo("pricing", "WB 定价", "价", Color.FromRgb(15, 132, 126)),
+            new ModuleInfo("calculator", "计算器", "算", Color.FromRgb(78, 102, 134))
+        };
+
+        private static ModuleInfo ModuleFor(string key)
+        {
+            foreach (ModuleInfo module in Modules)
+                if (module.Key == key) return module;
+            throw new ArgumentOutOfRangeException("key");
         }
 
         private IEnumerable<MainWindow> AllWindows()
@@ -39,7 +60,7 @@ namespace WBToolbox.Native.UI
             Button button = detachButtons[key];
             bool open = moduleWindows.ContainsKey(key);
             button.Content = open ? "切换到" : "独立打开";
-            string action = (open ? "切换到" : "独立打开") + ModuleCaption(key) + "窗口";
+            string action = (open ? "切换到" : "独立打开") + ModuleFor(key).Caption + "窗口";
             button.ToolTip = action;
             AutomationProperties.SetName(button, action);
         }

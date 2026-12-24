@@ -523,7 +523,7 @@ namespace WBToolbox.Native.Tests
             AssertDpiAwareBackgroundCache(window);
             AssertInteractiveResizePerformance(window);
             AssertEdgeDocking(window.Dispatcher);
-            AssertModuleWindows(window);
+            AssertModuleWindows(window, outputDirectory);
 
             if (args.Length > 1 && File.Exists(args[1]))
             {
@@ -575,7 +575,50 @@ namespace WBToolbox.Native.Tests
             Capture(window, Path.Combine(outputDirectory, "03b-calculator-dark.png"));
         }
 
-        private static void AssertModuleWindows(MainWindow window)
+        private static MiniWindow MinimizeToIcon(MainWindow owner, List<MiniWindow> icons, string glyph, string outputDirectory)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(MainWindow).GetMethod("EnterMiniMode", flags).Invoke(owner, null);
+            var icon = GetPrivateField<MiniWindow>(owner, "miniWindow", flags);
+            FieldInfo transitioning = typeof(MainWindow).GetField("miniTransitioning", flags);
+            WaitUntil(owner.Dispatcher, delegate
+            {
+                return !owner.IsVisible && icon.IsVisible && icon.IsHitTestVisible &&
+                    !(bool)transitioning.GetValue(owner);
+            }, 3000, "窗口未缩小成可操作的悬浮图标：" + owner.Title);
+            if (icon.ShowInTaskbar || !icon.Topmost || GetPrivateField<SkyBubbles>(owner, "skyBubbles", flags).Running)
+                throw new InvalidOperationException("悬浮图标或背景动画状态错误：" + owner.Title);
+            foreach (MiniWindow other in icons)
+            {
+                if (!other.IsVisible ||
+                    (Math.Abs(icon.Left - other.Left) < MiniWindow.WindowSize - 1 &&
+                     Math.Abs(icon.Top - other.Top) < MiniWindow.WindowSize - 1))
+                    throw new InvalidOperationException("悬浮图标丢失或重叠：" + owner.Title + " / " + other.Title);
+            }
+            if (glyph != null)
+            {
+                if (!ContainsText(icon, glyph))
+                    throw new InvalidOperationException("独立窗口图标没有对应简称：" + glyph);
+                Capture(icon, Path.Combine(outputDirectory, "09-mini-" + glyph + ".png"));
+            }
+            icons.Add(icon);
+            return icon;
+        }
+
+        private static void WaitForIconRestore(MainWindow owner, MiniWindow icon)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            FieldInfo transitioning = typeof(MainWindow).GetField("miniTransitioning", flags);
+            WaitUntil(owner.Dispatcher, delegate
+            {
+                return owner.IsVisible && !icon.IsVisible && !(bool)transitioning.GetValue(owner) &&
+                    typeof(MainWindow).GetField("miniWindow", flags).GetValue(owner) == null &&
+                    typeof(MainWindow).GetField("retiringMiniWindow", flags).GetValue(owner) == null;
+            }, 3000, "悬浮图标未恢复原窗口：" + owner.Title);
+            AssertSkyBubbles(owner, true);
+        }
+
+        private static void AssertModuleWindows(MainWindow window, string outputDirectory)
         {
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             var buttons = GetPrivateField<Dictionary<string, Button>>(window, "detachButtons", flags);
@@ -606,23 +649,55 @@ namespace WBToolbox.Native.Tests
             keys["7"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (result.Text != "7" || original.Text != "230")
                 throw new InvalidOperationException("两个计算器窗口没有分别保留输入");
-            typeof(MainWindow).GetMethod("EnterMiniMode", flags).Invoke(calculator, null);
-            if (calculator.WindowState != WindowState.Minimized || !window.IsVisible)
-                throw new InvalidOperationException("独立窗口没有单独最小化到任务栏");
-            if (GetPrivateField<SkyBubbles>(calculator, "skyBubbles", flags).Running)
-                throw new InvalidOperationException("最小化没有暂停计算器的气泡");
-            AssertSkyBubbles(modules["pricing"], true);
-            buttons["calculator"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Wait(window.Dispatcher, 160);
-            if (modules["calculator"] != calculator || calculator.WindowState != WindowState.Normal ||
-                !result.IsVisible || result.Text != "7")
-                throw new InvalidOperationException("再次独立打开没有恢复已有计算器及其输入");
-
-            var source = GetPrivateField<TextBox>(modules["translation"], "translationSource", flags);
+            MainWindow translation = modules["translation"];
+            var source = GetPrivateField<TextBox>(translation, "translationSource", flags);
             source.Text = "独立窗口草稿";
+            // Force a collision away from screen edges so taller tools do not auto-dock.
+            Rect work = EdgeDockController.WorkAreaFor(calculator);
+            foreach (MainWindow child in modules.Values)
+            {
+                child.Height = Math.Min(480, work.Height - 64);
+                child.Left = work.Left + 64;
+                child.Top = work.Top + 32;
+            }
+            var icons = new List<MiniWindow>();
+            var calcIcon = MinimizeToIcon(calculator, icons, "算", outputDirectory);
+            AssertSkyBubbles(window, true);
+            AssertSkyBubbles(modules["pricing"], true);
+            var translateIcon = MinimizeToIcon(translation, icons, "译", outputDirectory);
+            var priceIcon = MinimizeToIcon(modules["pricing"], icons, "价", outputDirectory);
+            var currencyIcon = MinimizeToIcon(modules["currency"], icons, "汇", outputDirectory);
+            if (!window.IsVisible || !original.IsVisible)
+                throw new InvalidOperationException("独立窗口缩小后主窗口也被隐藏");
+            var mainIcon = MinimizeToIcon(window, icons, null, outputDirectory);
+            var store = GetPrivateField<SettingsStore>(window, "settingsStore", flags);
+            AppSettings saved = store.Load();
+            if (saved.ModuleMiniPositions == null || saved.ModuleMiniPositions.Count != 4 ||
+                !saved.HasMiniPosition || Math.Abs(saved.MiniLeft - mainIcon.Left) > 1 ||
+                Math.Abs(saved.MiniTop - mainIcon.Top) > 1)
+                throw new InvalidOperationException("主窗口和独立窗口没有分别保存图标位置");
+            foreach (var entry in modules)
+            {
+                MiniPosition position = saved.ModuleMiniPositions[entry.Key];
+                MiniWindow icon = GetPrivateField<MiniWindow>(entry.Value, "miniWindow", flags);
+                if (Math.Abs(position.Left - icon.Left) > 1 || Math.Abs(position.Top - icon.Top) > 1)
+                    throw new InvalidOperationException("悬浮图标位置不匹配：" + entry.Key);
+            }
+            mainIcon.Restore();
+            WaitForIconRestore(window, mainIcon);
+            buttons["calculator"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitForIconRestore(calculator, calcIcon);
+            if (modules["calculator"] != calculator || calculator.WindowState != WindowState.Normal ||
+                !result.IsVisible || result.Text != "7" || !translateIcon.IsVisible)
+                throw new InvalidOperationException("再次独立打开没有恢复已有计算器及其输入");
+            translateIcon.Restore();
+            WaitForIconRestore(translation, translateIcon);
+            if (!source.IsVisible || source.Text != "独立窗口草稿")
+                throw new InvalidOperationException("恢复翻译图标后原文丢失");
             window.Close();
             Wait(window.Dispatcher, 120);
-            if (window.IsVisible || modules.Count != 4 || !source.IsVisible || !result.IsVisible)
+            if (window.IsVisible || modules.Count != 4 || !source.IsVisible || !result.IsVisible ||
+                !priceIcon.IsVisible || !currencyIcon.IsVisible)
                 throw new InvalidOperationException("关闭主窗口影响了独立模块");
             AssertSkyBubbles(calculator, true);
             GetPrivateField<Button>(calculator, "plainBackgroundButton", flags).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -637,7 +712,7 @@ namespace WBToolbox.Native.Tests
             if (!original.IsVisible || original.Text != "230" || !source.IsVisible || source.Text != "独立窗口草稿")
                 throw new InvalidOperationException("从独立窗口返回工具箱后输入丢失");
             foreach (MainWindow child in new List<MainWindow>(modules.Values)) child.Close();
-            if (modules.Count != 0 || !window.IsVisible)
+            if (modules.Count != 0 || !window.IsVisible || priceIcon.IsVisible || currencyIcon.IsVisible)
                 throw new InvalidOperationException("独立模块关闭后没有正确清理");
             ShowMode(window, "currency");
             Wait(window.Dispatcher, 650);
@@ -927,7 +1002,8 @@ namespace WBToolbox.Native.Tests
             var tint = GetPrivateField<GlassBorder>(window, "backgroundTint", flags);
             var sky = GetPrivateField<SkyBubbles>(window, "skyBubbles", flags);
             if (tint.Bubbles != (enabled ? sky : null) || sky.Running != enabled)
-                throw new InvalidOperationException("背景气泡状态错误");
+                throw new InvalidOperationException("背景气泡状态错误：" + window.Title +
+                    "，期望 " + enabled + "，运行 " + sky.Running);
             foreach (Button button in ((StackPanel)mode.Parent).Children)
             {
                 var glass = (GlassBorder)VisualTreeHelper.GetChild(button, 0);

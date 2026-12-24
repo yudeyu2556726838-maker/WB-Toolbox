@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Web.Script.Serialization;
@@ -6,6 +7,12 @@ using WBToolbox.Native.Core;
 
 namespace WBToolbox.Native.Services
 {
+    internal sealed class MiniPosition
+    {
+        public double Left { get; set; }
+        public double Top { get; set; }
+    }
+
     internal sealed class AppSettings
     {
         internal const int CurrentVersion = 7;
@@ -42,6 +49,7 @@ namespace WBToolbox.Native.Services
         public bool HasMiniPosition { get; set; }
         public double MiniLeft { get; set; }
         public double MiniTop { get; set; }
+        public Dictionary<string, MiniPosition> ModuleMiniPositions { get; set; }
         public bool DarkTheme { get; set; }
         public bool WindowPinned { get; set; }
         public string BackgroundMode { get; set; }
