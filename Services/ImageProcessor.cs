@@ -88,24 +88,99 @@ namespace WBToolbox.Native.Services
 
         internal static void Write(string path, ImageOptions options, Stream destination, CancellationToken token)
         {
-            Size source, target;
-            Process(path, options, destination, 0, token, out source, out target);
-        }
-
-        internal static byte[] Preview(string path, ImageOptions options, int maxEdge, out Size source, out Size target)
-        {
-            if (maxEdge < 1) throw new ArgumentOutOfRangeException("maxEdge");
-            using (var stream = new MemoryStream())
+            ImageOutput output = ValidateOptions(path, options);
+            Decode(path, token, delegate(Image image)
             {
-                Process(path, options, stream, maxEdge, CancellationToken.None, out source, out target);
-                return stream.ToArray();
-            }
+                Size target = TargetSize(image.Width, image.Height, options);
+                bool alpha = HasAlpha(output);
+                using (var bitmap = new Bitmap(target.Width, target.Height,
+                    alpha ? PixelFormat.Format32bppArgb : PixelFormat.Format24bppRgb))
+                {
+                    Draw(image, bitmap, target, EffectiveFit(options), alpha);
+                    token.ThrowIfCancellationRequested();
+                    if (output == ImageOutput.Jpeg) SaveJpeg(bitmap, destination, options.Quality);
+                    else bitmap.Save(destination, NativeFormat(output));
+                }
+            });
         }
 
-        private static void Process(string path, ImageOptions options, Stream destination, int previewEdge,
-            CancellationToken token, out Size source, out Size target)
+        // One worker per editor, one oriented thumbnail (at most 9 MiB), no open files.
+        // Full-resolution exports always read the original, never the thumbnail.
+        internal sealed class PreviewCache : IDisposable
         {
-            token.ThrowIfCancellationRequested();
+            private Bitmap thumbnail;
+            private string filename;
+            private long length;
+            private DateTime modified;
+            internal Size Source { get; private set; }
+            internal int DecodeCount { get; private set; }
+
+            internal Bitmap Render(string path, ImageOptions options, int maxEdge, CancellationToken token, out Size target)
+            {
+                token.ThrowIfCancellationRequested();
+                if (maxEdge < 1 || maxEdge > 1536) throw new ArgumentOutOfRangeException("maxEdge");
+                ImageOutput output = ValidateOptions(path, options);
+                EnsureThumbnail(path, token);
+                token.ThrowIfCancellationRequested();
+                target = TargetSize(Source.Width, Source.Height, options);
+                return RenderBitmap(thumbnail, target, maxEdge, EffectiveFit(options), HasAlpha(output));
+            }
+
+            private void EnsureThumbnail(string path, CancellationToken token)
+            {
+                var file = new FileInfo(path);
+                if (thumbnail != null && string.Equals(filename, file.FullName, StringComparison.OrdinalIgnoreCase)
+                    && file.Length == length && file.LastWriteTimeUtc == modified) return;
+                Clear();
+                length = file.Length;
+                modified = file.LastWriteTimeUtc;
+                filename = file.FullName;
+                Decode(path, token, delegate(Image image)
+                {
+                    Source = image.Size;
+                    thumbnail = RenderBitmap(image, Source, 1536, ImageFit.Stretch, true);
+                    DecodeCount++;
+                });
+            }
+
+            private static Bitmap RenderBitmap(Image image, Size target, int edge, ImageFit fit, bool alpha)
+            {
+                double scale = Math.Min(1, (double)edge / Math.Max(target.Width, target.Height));
+                var canvas = new Bitmap(RoundPixels(target.Width * scale), RoundPixels(target.Height * scale),
+                    PixelFormat.Format32bppArgb);
+                try
+                {
+                    Draw(image, canvas, target, fit, alpha);
+                    return canvas;
+                }
+                catch
+                {
+                    canvas.Dispose();
+                    throw;
+                }
+            }
+
+            internal void Clear()
+            {
+                if (thumbnail != null) thumbnail.Dispose();
+                thumbnail = null;
+            }
+
+            public void Dispose() { Clear(); }
+        }
+
+        private static bool HasAlpha(ImageOutput output)
+        {
+            return output == ImageOutput.Png || output == ImageOutput.Tiff;
+        }
+
+        private static ImageFit EffectiveFit(ImageOptions options)
+        {
+            return options.Width == 0 || options.Height == 0 ? ImageFit.Stretch : options.Fit;
+        }
+
+        private static ImageOutput ValidateOptions(string path, ImageOptions options)
+        {
             if (options == null) throw new ArgumentNullException("options");
             if (options.Quality < 1 || options.Quality > 100)
                 throw new ArgumentException("JPEG 品质须为 1–100");
@@ -114,8 +189,15 @@ namespace WBToolbox.Native.Services
             ImageOutput input = InputFormat(path);
             if (input == ImageOutput.Original)
                 throw new InvalidDataException("仅支持 JPG、PNG、BMP 和 TIFF 图片");
-            ImageOutput output = options.Format == ImageOutput.Original ? input : options.Format;
-            ImageFormat encoder = NativeFormat(output);
+            if (!Enum.IsDefined(typeof(ImageOutput), options.Format))
+                throw new ArgumentException("请选择有效的图片格式");
+            return options.Format == ImageOutput.Original ? input : options.Format;
+        }
+
+        private static void Decode(string path, CancellationToken token, Action<Image> process)
+        {
+            token.ThrowIfCancellationRequested();
+            ImageOutput input = InputFormat(path);
             using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 if (file.Length > MaxFileBytes) throw new InvalidDataException("单张原图不能超过 128 MB");
@@ -128,28 +210,10 @@ namespace WBToolbox.Native.Services
                     ValidateSize(image.Width, image.Height, "原图");
                     if (input == ImageOutput.Tiff && image.GetFrameCount(FrameDimension.Page) > 1)
                         throw new InvalidDataException("不支持多页 TIFF，请先拆分成单张图片");
-                    ApplyOrientation(image);
-                    source = image.Size;
-                    target = TargetSize(source.Width, source.Height, options);
-                    // Preview uses the final crop geometry but only allocates a thumbnail canvas.
-                    Size canvas = target;
-                    if (previewEdge > 0 && Math.Max(target.Width, target.Height) > previewEdge)
-                    {
-                        double scale = (double)previewEdge / Math.Max(target.Width, target.Height);
-                        canvas = new Size(RoundPixels(target.Width * scale), RoundPixels(target.Height * scale));
-                    }
-                    bool alpha = output == ImageOutput.Png || output == ImageOutput.Tiff;
                     token.ThrowIfCancellationRequested();
-                    using (var bitmap = new Bitmap(canvas.Width, canvas.Height,
-                        alpha ? PixelFormat.Format32bppArgb : PixelFormat.Format24bppRgb))
-                    {
-                        ImageFit fit = options.Width == 0 || options.Height == 0 ? ImageFit.Stretch : options.Fit;
-                        Draw(image, bitmap, target, fit, alpha);
-                        token.ThrowIfCancellationRequested();
-                        if (previewEdge > 0) bitmap.Save(destination, ImageFormat.Png);
-                        else if (output == ImageOutput.Jpeg) SaveJpeg(bitmap, destination, options.Quality);
-                        else bitmap.Save(destination, encoder);
-                    }
+                    ApplyOrientation(image);
+                    token.ThrowIfCancellationRequested();
+                    process(image);
                 }
             }
         }

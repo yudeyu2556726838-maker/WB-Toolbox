@@ -15,49 +15,77 @@ namespace WBToolbox.Native.Services
         private const string CbrEndpoint = "https://www.cbr.ru/scripts/XML_daily_eng.asp";
         private const string MoexEndpoint = "https://iss.moex.com/iss/engines/currency/markets/selt/boards/CETS/securities/CNYRUB_TOM.xml?iss.meta=off&iss.only=marketdata%2Csecurities&marketdata.columns=SECID%2CBOARDID%2CBID%2COFFER%2CLAST%2CTIME%2CWAPRICE%2CMARKETPRICETODAY%2CTRADINGSTATUS%2CUPDATETIME%2CSYSTIME&securities.columns=SECID%2CBOARDID%2CPREVPRICE%2CPREVWAPRICE%2CPREVDATE";
 
+        private sealed class MoexQuote
+        {
+            internal decimal Rate;
+            internal QuoteKind Kind;
+            internal string Label;
+        }
+
         private readonly HttpClient httpClient;
+        private readonly TimeSpan sourceTimeout;
         private CurrencyMatrix cachedCbrMatrix;
-        private DateTimeOffset cachedCbrAt;
 
         internal ExchangeRateService()
+            : this(new HttpClientHandler { UseCookies = false }, TimeSpan.FromSeconds(8))
         {
-            HttpClientHandler handler = new HttpClientHandler();
-            handler.UseCookies = false;
+        }
+
+        internal ExchangeRateService(HttpMessageHandler handler, TimeSpan sourceTimeout)
+        {
+            this.sourceTimeout = sourceTimeout;
             httpClient = new HttpClient(handler);
             httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("WBToolbox/4.0");
             httpClient.Timeout = Timeout.InfiniteTimeSpan;
+            httpClient.MaxResponseContentBufferSize = 2 * 1024 * 1024;
         }
 
         internal async Task<CurrencyMatrix> FetchAsync(CancellationToken cancellationToken)
         {
-            CurrencyMatrix cbr = await FetchCbrAsync(cancellationToken).ConfigureAwait(false);
-            Dictionary<string, decimal> rates = cbr.CopyRates();
-            string source = "俄罗斯央行";
+            cancellationToken.ThrowIfCancellationRequested();
+            // Both sources run within the same poll interval. A missing daily feed
+            // must not block CNY/RUB, and its absence must never imply synthetic USD/JPY.
+            Task<CurrencyMatrix> daily = TrySourceAsync(FetchCbrAsync, cancellationToken);
+            Task<MoexQuote> market = TrySourceAsync(FetchMoexCnyRateAsync, cancellationToken);
+            await Task.WhenAll(daily, market).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            CurrencyMatrix cbr = await daily.ConfigureAwait(false);
+            MoexQuote moex = await market.ConfigureAwait(false);
+            var rates = cbr == null
+                ? new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase) { { "RUB", 1m } }
+                : cbr.CopyRates();
+            if (moex == null)
+            {
+                if (!rates.ContainsKey("CNY"))
+                    throw new InvalidOperationException("MOEX 和俄罗斯央行均未返回有效的人民币汇率");
+                return new CurrencyMatrix(rates, DateTimeOffset.Now, QuoteKind.Daily, cbr.Source, null);
+            }
+            rates["CNY"] = moex.Rate;
+            return new CurrencyMatrix(rates, DateTimeOffset.Now, moex.Kind, moex.Label,
+                cbr == null ? null : cbr.Source);
+        }
 
+        private static async Task<T> TrySourceAsync<T>(Func<CancellationToken, Task<T>> fetch,
+            CancellationToken cancellationToken) where T : class
+        {
             try
             {
-                decimal moexCnyRate = await FetchMoexCnyRateAsync(cancellationToken).ConfigureAwait(false);
-                if (moexCnyRate > 0)
-                {
-                    rates["CNY"] = moexCnyRate;
-                    source = "MOEX CNY/RUB + 俄罗斯央行交叉汇率";
-                }
+                return await fetch(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                throw;
+                cancellationToken.ThrowIfCancellationRequested();
             }
-            catch
-            {
-                source = "俄罗斯央行（MOEX 暂不可用）";
-            }
-
-            return new CurrencyMatrix(rates, DateTimeOffset.Now, source);
+            catch (HttpRequestException) { }
+            catch (XmlException) { }
+            catch (System.IO.IOException) { }
+            catch (OverflowException) { }
+            return null;
         }
 
         private async Task<CurrencyMatrix> FetchCbrAsync(CancellationToken cancellationToken)
         {
-            if (cachedCbrMatrix != null && DateTimeOffset.Now - cachedCbrAt < TimeSpan.FromMinutes(1))
+            if (cachedCbrMatrix != null && DateTimeOffset.Now - cachedCbrMatrix.UpdatedAt < TimeSpan.FromMinutes(1))
             {
                 return cachedCbrMatrix;
             }
@@ -91,20 +119,21 @@ namespace WBToolbox.Native.Services
                     }
                     unitRate = value / nominal;
                 }
-                rates[code] = unitRate;
+                if (unitRate > 0) rates[code] = unitRate;
             }
 
-            if (!rates.ContainsKey("CNY") || !rates.ContainsKey("USD") || !rates.ContainsKey("JPY"))
-            {
-                throw new InvalidOperationException("俄罗斯央行响应缺少必要币种");
-            }
-
-            cachedCbrMatrix = new CurrencyMatrix(rates, DateTimeOffset.Now, "俄罗斯央行");
-            cachedCbrAt = DateTimeOffset.Now;
-            return cachedCbrMatrix;
+            if (rates.Count == 1) return null;
+            DateTime date;
+            string label = "俄罗斯央行 · " + (DateTime.TryParseExact(
+                ReadAttribute(document.DocumentElement, "Date"), "dd.MM.yyyy",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
+                    ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "日汇率");
+            var result = new CurrencyMatrix(rates, DateTimeOffset.Now, QuoteKind.Daily, label, null);
+            if (rates.Count == 4) cachedCbrMatrix = result;
+            return result;
         }
 
-        private async Task<decimal> FetchMoexCnyRateAsync(CancellationToken cancellationToken)
+        private async Task<MoexQuote> FetchMoexCnyRateAsync(CancellationToken cancellationToken)
         {
             byte[] bytes = await DownloadBytesAsync(MoexEndpoint, cancellationToken).ConfigureAwait(false);
             XmlDocument document = new XmlDocument();
@@ -113,10 +142,6 @@ namespace WBToolbox.Native.Services
 
             XmlNode marketRow = document.SelectSingleNode("//data[@id='marketdata']/rows/row");
             XmlNode securityRow = document.SelectSingleNode("//data[@id='securities']/rows/row");
-            if (marketRow == null)
-            {
-                throw new InvalidOperationException("MOEX 响应缺少行情数据");
-            }
 
             decimal bid;
             decimal offer;
@@ -128,7 +153,7 @@ namespace WBToolbox.Native.Services
                 decimal middle = (bid + offer) / 2m;
                 if ((offer - bid) / middle <= 0.01m)
                 {
-                    return middle;
+                    return MarketQuote(middle, QuoteKind.Midpoint, "买卖中间价", marketRow, "UPDATETIME");
                 }
             }
 
@@ -138,7 +163,10 @@ namespace WBToolbox.Native.Services
                 decimal rate;
                 if (TryParseProviderDecimal(ReadAttribute(marketRow, field), out rate) && rate > 0)
                 {
-                    return rate;
+                    if (field == "LAST")
+                        return MarketQuote(rate, QuoteKind.LastTrade, "最近成交", marketRow, "TIME");
+                    return MarketQuote(rate, QuoteKind.Reference,
+                        field == "WAPRICE" ? "加权均价" : "参考价", marketRow, "UPDATETIME");
                 }
             }
 
@@ -150,29 +178,71 @@ namespace WBToolbox.Native.Services
                     decimal rate;
                     if (TryParseProviderDecimal(ReadAttribute(securityRow, field), out rate) && rate > 0)
                     {
-                        return rate;
+                        string previousDate = ReadAttribute(securityRow, "PREVDATE");
+                        return new MoexQuote
+                        {
+                            Rate = rate,
+                            Kind = QuoteKind.Previous,
+                            Label = "MOEX 前交易日" + (field == "PREVWAPRICE" ? "均价" : "价格") +
+                                (previousDate.Length == 0 ? "" : " · " + previousDate)
+                        };
                     }
                 }
             }
 
-            throw new InvalidOperationException("MOEX 暂无有效 CNY/RUB 行情");
+            return null;
+        }
+
+        private static MoexQuote MarketQuote(decimal rate, QuoteKind kind, string name,
+            XmlNode row, string timeField)
+        {
+            string time = ReadAttribute(row, timeField);
+            string stamp = ReadAttribute(row, "SYSTIME");
+            // LAST may refer to an earlier trade. Distinguish its time from
+            // the timestamp of the exchange snapshot instead of inventing a trade date.
+            string label = "MOEX " + name;
+            if (time.Length != 0) label += " · " + time;
+            if (stamp.Length != 0) label += " · 快照 " + stamp;
+            return new MoexQuote { Rate = rate, Kind = kind, Label = label };
         }
 
         private async Task<byte[]> DownloadBytesAsync(string url, CancellationToken cancellationToken)
         {
             using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
-                timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                timeout.CancelAfter(sourceTimeout);
                 using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, url))
                 {
                     request.Headers.Accept.ParseAdd("application/xml,text/xml;q=0.9,*/*;q=0.1");
-                    using (HttpResponseMessage response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false))
+                    // ResponseContentRead includes the body. Some framework handlers do
+                    // not interrupt an in-progress body read when their token is cancelled.
+                    var deadline = new TaskCompletionSource<bool>();
+                    using (timeout.Token.Register(() => deadline.TrySetResult(true)))
                     {
-                        response.EnsureSuccessStatusCode();
-                        return await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                        Task<HttpResponseMessage> download = httpClient.SendAsync(request,
+                            HttpCompletionOption.ResponseContentRead, timeout.Token);
+                        if (await Task.WhenAny(download, deadline.Task).ConfigureAwait(false) != download)
+                        {
+                            ObserveLateResponse(download);
+                            throw new OperationCanceledException(timeout.Token);
+                        }
+                        using (HttpResponseMessage response = await download.ConfigureAwait(false))
+                        {
+                            response.EnsureSuccessStatusCode();
+                            return await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                        }
                     }
                 }
             }
+        }
+
+        private static void ObserveLateResponse(Task<HttpResponseMessage> download)
+        {
+            download.ContinueWith(task =>
+            {
+                if (task.Status == TaskStatus.RanToCompletion) task.Result.Dispose();
+                else if (task.IsFaulted) GC.KeepAlive(task.Exception);
+            }, TaskScheduler.Default);
         }
 
         private static string ReadNode(XmlNode node, string childName)
@@ -183,7 +253,7 @@ namespace WBToolbox.Native.Services
 
         private static string ReadAttribute(XmlNode node, string name)
         {
-            XmlAttribute attribute = node.Attributes == null ? null : node.Attributes[name];
+            XmlAttribute attribute = node == null || node.Attributes == null ? null : node.Attributes[name];
             return attribute == null ? string.Empty : attribute.Value;
         }
 

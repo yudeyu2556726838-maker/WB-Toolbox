@@ -66,6 +66,8 @@ namespace WBToolbox.Native.Services
         private readonly string directoryPath;
         private readonly string settingsPath;
         private readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
+        private string lastSavedJson;
+        private DateTime lastSavedWriteTime;
 
         internal SettingsStore()
             : this(Path.Combine(
@@ -175,6 +177,8 @@ namespace WBToolbox.Native.Services
             NormalizeVideoCrop(settings);
             string temporaryPath = settingsPath + ".tmp";
             string json = serializer.Serialize(settings);
+            if (json == lastSavedJson && File.Exists(settingsPath) &&
+                File.GetLastWriteTimeUtc(settingsPath) == lastSavedWriteTime) return;
             File.WriteAllText(temporaryPath, json, new UTF8Encoding(false));
 
             if (File.Exists(settingsPath))
@@ -185,9 +189,11 @@ namespace WBToolbox.Native.Services
             {
                 File.Move(temporaryPath, settingsPath);
             }
+            lastSavedWriteTime = File.GetLastWriteTimeUtc(settingsPath);
+            lastSavedJson = json;
         }
 
-        internal string ImportBackground(string sourcePath)
+        internal string ImportBackground(string sourcePath, Action<string> validate)
         {
             if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
             {
@@ -201,11 +207,8 @@ namespace WBToolbox.Native.Services
                 extension = ".jpg";
             }
             string destinationPath = Path.Combine(directoryPath, "custom-background" + extension.ToLowerInvariant());
-            if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(destinationPath), StringComparison.OrdinalIgnoreCase))
-            {
-                File.Copy(sourcePath, destinationPath, true);
-            }
-            return destinationPath;
+            if (validate == null) throw new ArgumentNullException("validate");
+            return ImportFile(sourcePath, destinationPath, validate);
         }
 
         internal string ImportVideoBackground(string sourcePath)
@@ -224,14 +227,31 @@ namespace WBToolbox.Native.Services
 
             Directory.CreateDirectory(directoryPath);
             string destinationPath = Path.Combine(directoryPath, "custom-background-video" + extension);
-            if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(destinationPath), StringComparison.OrdinalIgnoreCase))
+            return ImportFile(sourcePath, destinationPath, null);
+        }
+
+        private static string ImportFile(string sourcePath, string destinationPath, Action<string> validate)
+        {
+            if (string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(destinationPath), StringComparison.OrdinalIgnoreCase))
             {
-                string temporaryPath = destinationPath + ".tmp";
-                File.Copy(sourcePath, temporaryPath, true);
-                if (File.Exists(destinationPath)) File.Replace(temporaryPath, destinationPath, null);
-                else File.Move(temporaryPath, destinationPath);
+                if (validate != null) validate(sourcePath);
+                return destinationPath;
             }
-            return destinationPath;
+
+            // Validate the exact bytes to be installed before replacing a working background.
+            string staged = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.Copy(sourcePath, staged);
+                if (validate != null) validate(staged);
+                if (File.Exists(destinationPath)) File.Replace(staged, destinationPath, null);
+                else File.Move(staged, destinationPath);
+                return destinationPath;
+            }
+            finally
+            {
+                if (File.Exists(staged)) File.Delete(staged);
+            }
         }
 
         private static void NormalizeVideoCrop(AppSettings settings)

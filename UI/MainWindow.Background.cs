@@ -31,8 +31,9 @@ namespace WBToolbox.Native.UI
 
             try
             {
-                string imported = settingsStore.ImportBackground(dialog.FileName);
-                BitmapImage image = EmbeddedAssets.LoadFile(imported);
+                BitmapImage image = null;
+                string imported = settingsStore.ImportBackground(dialog.FileName,
+                    staged => image = EmbeddedAssets.LoadFile(staged));
                 settings.BackgroundMode = AppSettings.BackgroundCustomImage;
                 settings.CustomBackgroundPath = imported;
                 settings.CustomBackgroundIsVideo = false;

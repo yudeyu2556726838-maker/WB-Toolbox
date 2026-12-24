@@ -4,7 +4,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <RootNamespace>WBToolbox.Native</RootNamespace>
-    <AssemblyName>WB-Toolbox-v4.0.0-alpha.54</AssemblyName>
+    <AssemblyName>WB-Toolbox-v4.0.0-alpha.55</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
@@ -59,22 +59,25 @@
     <Compile Include="UI\EdgeDockController.cs" />
     <Compile Include="UI\WindowRegionClip.cs" />
     <Compile Include="UI\EmbeddedAssets.cs" />
+    <Compile Include="UI\VideoPlayback.cs" />
     <Compile Include="UI\VideoBackgroundPresenter.cs" />
     <Compile Include="UI\VideoCropWindow.cs" />
     <Compile Include="UI\Motion.cs" />
     <Compile Include="UI\UiFactory.cs" />
     <Compile Include="UI\MiniWindow.cs" />
+    <Compile Include="UI\ToolPage.cs" />
+    <Compile Include="UI\RateFeed.cs" />
     <Compile Include="UI\MainWindow.cs" />
     <Compile Include="UI\MainWindow.Background.cs" />
     <Compile Include="UI\MainWindow.Responsive.cs" />
     <Compile Include="UI\MainWindow.Transition.cs" />
-    <Compile Include="UI\MainWindow.Currency.cs" />
-    <Compile Include="UI\MainWindow.Translation.cs" />
+    <Compile Include="UI\CurrencyPage.cs" />
+    <Compile Include="UI\TranslationPage.cs" />
     <Compile Include="UI\YandexWebPanel.cs" />
     <Compile Include="UI\MainWindow.Modules.cs" />
-    <Compile Include="UI\MainWindow.Calculator.cs" />
+    <Compile Include="UI\CalculatorPage.cs" />
     <Compile Include="UI\ImageEditor.cs" />
-    <Compile Include="UI\MainWindow.Pricing.cs" />
+    <Compile Include="UI\PricingPage.cs" />
     <None Include="App.config" />
     <None Include="app.manifest" />
     <None Include="THIRD-PARTY-NOTICES.txt" />

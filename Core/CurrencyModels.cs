@@ -51,11 +51,22 @@ namespace WBToolbox.Native.Core
         }
     }
 
+    internal enum QuoteKind { Reference, Midpoint, LastTrade, Previous, Daily }
+
     internal sealed class CurrencyMatrix
     {
         private readonly Dictionary<string, decimal> ratesToRub;
+        private readonly QuoteKind cnyKind;
+        private readonly string cnySource;
+        private readonly string dailySource;
 
         internal CurrencyMatrix(Dictionary<string, decimal> ratesToRub, DateTimeOffset updatedAt, string source)
+            : this(ratesToRub, updatedAt, QuoteKind.Reference, source, null)
+        {
+        }
+
+        internal CurrencyMatrix(Dictionary<string, decimal> ratesToRub, DateTimeOffset checkedAt,
+            QuoteKind kind, string cnySource, string dailySource)
         {
             if (ratesToRub == null)
             {
@@ -63,25 +74,75 @@ namespace WBToolbox.Native.Core
             }
 
             this.ratesToRub = new Dictionary<string, decimal>(ratesToRub, StringComparer.OrdinalIgnoreCase);
-            UpdatedAt = updatedAt;
-            Source = source ?? string.Empty;
+            UpdatedAt = checkedAt;
+            cnyKind = kind;
+            this.cnySource = cnySource ?? string.Empty;
+            this.dailySource = dailySource;
         }
 
+        // Local poll completion time, never a provider's trade time.
         internal DateTimeOffset UpdatedAt { get; private set; }
-        internal string Source { get; private set; }
+        internal string Source
+        {
+            get { return dailySource == null ? cnySource : cnySource + " + " + dailySource; }
+        }
+
+        private bool Uses(string from, string to, string code)
+        {
+            return string.Equals(from, code, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(to, code, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal string BadgeFor(string from, string to)
+        {
+            decimal rate;
+            if (!TryGetRate(from, to, out rate)) return "暂无";
+            if (dailySource != null)
+            {
+                if (!Uses(from, to, "CNY")) return "日汇";
+                if (!Uses(from, to, "RUB")) return "交叉";
+            }
+            switch (cnyKind)
+            {
+                case QuoteKind.Midpoint: return "盘口";
+                case QuoteKind.LastTrade: return "成交";
+                case QuoteKind.Previous: return "历史";
+                case QuoteKind.Daily: return "日汇";
+                default: return "参考";
+            }
+        }
+
+        internal string SourceFor(string from, string to)
+        {
+            decimal rate;
+            if (!TryGetRate(from, to, out rate)) return "暂缺该币种汇率";
+            if (dailySource == null) return cnySource;
+            if (!Uses(from, to, "CNY")) return dailySource;
+            return Uses(from, to, "RUB") ? cnySource : Source;
+        }
+
+        internal bool TryGetRate(string fromCode, string toCode, out decimal rate)
+        {
+            rate = 0;
+            decimal fromRate;
+            decimal toRate;
+            if (fromCode == null || toCode == null ||
+                !ratesToRub.TryGetValue(fromCode, out fromRate) ||
+                !ratesToRub.TryGetValue(toCode, out toRate) ||
+                fromRate <= 0 || toRate <= 0) return false;
+            rate = fromRate / toRate;
+            return true;
+        }
 
         internal decimal GetRate(string fromCode, string toCode)
         {
-            decimal fromRate;
-            decimal toRate;
-            if (!ratesToRub.TryGetValue(fromCode, out fromRate) ||
-                !ratesToRub.TryGetValue(toCode, out toRate) ||
-                fromRate <= 0 || toRate <= 0)
+            decimal rate;
+            if (!TryGetRate(fromCode, toCode, out rate))
             {
                 throw new InvalidOperationException("缺少有效的币种汇率");
             }
 
-            return fromRate / toRate;
+            return rate;
         }
 
         internal decimal Convert(decimal amount, string fromCode, string toCode, decimal adjustmentRate)

@@ -11,8 +11,34 @@ using WBToolbox.Native.Core;
 
 namespace WBToolbox.Native.UI
 {
-    internal sealed partial class MainWindow
+    internal sealed class PricingPage : ToolPage, IRateConsumer
     {
+        private CurrencyMatrix currencyMatrix;
+
+        public void ShowRateLoading(bool manual) { }
+
+        public void ReceiveRates(CurrencyMatrix matrix, bool animate)
+        {
+            currencyMatrix = matrix;
+            RenderPricing();
+            string source = matrix.SourceFor("CNY", "RUB");
+            pricingRubPrice.ToolTip = source;
+            Report("卢布售价 · " + source);
+        }
+
+        public void ShowRateError(Exception error)
+        {
+            Report(currencyMatrix == null
+                ? "暂时无法获取卢布汇率 · 人民币定价不受影响"
+                : "更新失败 · 卢布售价使用上次汇率");
+        }
+
+        internal override void DismissPopups()
+        {
+            pricingCategoryPopup.IsOpen = false;
+            pricingCategorySearchTimer.Stop();
+        }
+
         private TextBox pricingWeight;
         private TextBox pricingPurchase;
         private TextBox pricingCommissionRate;
@@ -34,7 +60,7 @@ namespace WBToolbox.Native.UI
         private CommissionCategoryOption selectedPricingCategory;
         private bool updatingPricingCategory;
 
-        private FrameworkElement BuildPricingPanel()
+        protected override FrameworkElement Build()
         {
             CardSurface card = UiFactory.Card(UiFactory.PricingBrush, 19, new Thickness(15, 10, 15, 10));
             card.Margin = new Thickness(0, 0, 0, 4);
@@ -243,7 +269,7 @@ namespace WBToolbox.Native.UI
             popupSurface.Padding = new Thickness(3);
             popupSurface.CornerRadius = new CornerRadius(10);
             popupSurface.BorderThickness = new Thickness(1);
-            popupSurface.Resources.MergedDictionaries.Add(skyResources);
+            popupSurface.Resources.MergedDictionaries.Add(SkyResources);
             popupSurface.SetResourceReference(Border.BackgroundProperty, UiFactory.PopupBrush);
             popupSurface.SetResourceReference(Border.BorderBrushProperty, UiFactory.InputBorderBrush);
             popupSurface.SetBinding(FrameworkElement.WidthProperty,
@@ -261,7 +287,7 @@ namespace WBToolbox.Native.UI
             };
 
             pricingCategorySearchTimer = new DispatcherTimer(
-                DispatcherPriority.Background, Dispatcher)
+                DispatcherPriority.Background, Owner.Dispatcher)
             {
                 Interval = TimeSpan.FromMilliseconds(70)
             };

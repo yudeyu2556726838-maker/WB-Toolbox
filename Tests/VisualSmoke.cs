@@ -212,11 +212,11 @@ namespace WBToolbox.Native.Tests
             AssertPricingReadability(window);
             Capture(window, Path.Combine(outputDirectory, "03-pricing-dark.png"));
             double pricingHeight = window.Height;
-            double metricHeight = GetPrivateField<TextBlock>(window, "pricingProfit", BindingFlags.Instance | BindingFlags.NonPublic)
+            double metricHeight = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingProfit", BindingFlags.Instance | BindingFlags.NonPublic)
                 .TransformToAncestor(window).Transform(new Point()).Y;
             window.Height += 140;
             Wait(window.Dispatcher, 180);
-            if (GetPrivateField<TextBlock>(window, "pricingProfit", BindingFlags.Instance | BindingFlags.NonPublic)
+            if (GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingProfit", BindingFlags.Instance | BindingFlags.NonPublic)
                 .TransformToAncestor(window).Transform(new Point()).Y < metricHeight + 70)
                 throw new InvalidOperationException("定价明细没有随窗口扩展");
             Capture(window, Path.Combine(outputDirectory, "03-pricing-tall.png"));
@@ -540,6 +540,9 @@ namespace WBToolbox.Native.Tests
             AssertVideoFailurePreservesPreference(window);
             window.Close();
             AssertLastModuleClosesToolbox(settingsDirectory);
+            string sample = Path.Combine(outputDirectory, "03-pricing-dark.png");
+            AssertExportDuringClose(settingsDirectory, sample);
+            AssertSafeBackgroundImport(settingsDirectory, sample);
             application.Shutdown();
             Console.WriteLine(outputDirectory);
             return 0;
@@ -563,8 +566,8 @@ namespace WBToolbox.Native.Tests
             Wait(window.Dispatcher, 650);
             AssertActiveModeFitsViewport(window, "默认计算器页");
             AssertHeaderCenters(window);
-            var keys = GetPrivateField<Dictionary<string, Button>>(window, "calculatorButtons", flags);
-            var display = GetPrivateField<TextBlock>(window, "calculatorDisplay", flags);
+            var keys = GetPrivateField<Dictionary<string, Button>>(window.Page<CalculatorPage>(), "calculatorButtons", flags);
+            var display = GetPrivateField<TextBlock>(window.Page<CalculatorPage>(), "calculatorDisplay", flags);
             if (keys.Count != 20 || display.Text != "0" ||
                 GetPrivateField<Dictionary<string, MainWindow>>(window, "moduleWindows", flags).Count != 0)
                 throw new InvalidOperationException("计算器未在原窗口中正确初始化");
@@ -582,7 +585,7 @@ namespace WBToolbox.Native.Tests
             GetPrivateField<Dictionary<string, Button>>(window, "modeButtons", flags)["images"]
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Wait(window.Dispatcher, 650);
-            var editor = GetPrivateField<ImageEditor>(window, "imageEditor", flags);
+            var editor = window.Page<ImagePage>().Editor;
             if (editor.FileCount != 0 || !editor.IsVisible)
                 throw new InvalidOperationException("图片编辑未在当前窗口正确初始化");
             AssertHeaderCenters(window);
@@ -695,21 +698,21 @@ namespace WBToolbox.Native.Tests
             var buttons = GetPrivateField<Dictionary<string, Button>>(window, "detachButtons", flags);
             var modules = GetPrivateField<Dictionary<string, MainWindow>>(window, "moduleWindows", flags);
             ShowMode(window, "calculator");
-            var original = GetPrivateField<TextBlock>(window, "calculatorDisplay", flags);
+            var original = GetPrivateField<TextBlock>(window.Page<CalculatorPage>(), "calculatorDisplay", flags);
             string[] keysToOpen = { "currency", "translation", "pricing", "calculator", "images" };
             foreach (string key in keysToOpen)
                 buttons[key].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Wait(window.Dispatcher, 650);
             if (modules.Count != keysToOpen.Length || !original.IsVisible || original.Text != "230")
                 throw new InvalidOperationException("打开五个独立窗口后主窗口页面或计算结果丢失");
-            if (GetPrivateField<ImageEditor>(modules["images"], "imageEditor", flags).FileCount != 0 ||
-                GetPrivateField<ImageEditor>(window, "imageEditor", flags).FileCount != 2)
+            if (modules["images"].Page<ImagePage>().Editor.FileCount != 0 ||
+                window.Page<ImagePage>().Editor.FileCount != 2)
                 throw new InvalidOperationException("主窗口和独立图片编辑窗口没有分别保留图片列表");
             foreach (var entry in modules)
             {
                 MainWindow child = entry.Value;
-                var panels = GetPrivateField<Dictionary<string, FrameworkElement>>(child, "modePanels", flags);
-                if (child.Owner != null || !child.ShowInTaskbar || !panels[entry.Key].IsVisible ||
+                var panels = GetPrivateField<Dictionary<string, ToolPage>>(child, "pages", flags);
+                if (child.Owner != null || !child.ShowInTaskbar || !panels[entry.Key].View.IsVisible ||
                     GetPrivateField<string>(child, "activeMode", flags) != entry.Key)
                     throw new InvalidOperationException("独立窗口未显示对应模块：" + entry.Key);
             }
@@ -719,13 +722,13 @@ namespace WBToolbox.Native.Tests
             Wait(window.Dispatcher, 180);
             AssertSkyBubbles(window, true);
             foreach (MainWindow child in modules.Values) AssertSkyBubbles(child, true);
-            var keys = GetPrivateField<Dictionary<string, Button>>(calculator, "calculatorButtons", flags);
-            var result = GetPrivateField<TextBlock>(calculator, "calculatorDisplay", flags);
+            var keys = GetPrivateField<Dictionary<string, Button>>(calculator.Page<CalculatorPage>(), "calculatorButtons", flags);
+            var result = GetPrivateField<TextBlock>(calculator.Page<CalculatorPage>(), "calculatorDisplay", flags);
             keys["7"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (result.Text != "7" || original.Text != "230")
                 throw new InvalidOperationException("两个计算器窗口没有分别保留输入");
             MainWindow translation = modules["translation"];
-            var source = GetPrivateField<TextBox>(translation, "translationSource", flags);
+            var source = GetPrivateField<TextBox>(translation.Page<TranslationPage>(), "translationSource", flags);
             source.Text = "独立窗口草稿";
             // Force a collision away from screen edges so taller tools do not auto-dock.
             Rect work = EdgeDockController.WorkAreaFor(calculator);
@@ -811,25 +814,66 @@ namespace WBToolbox.Native.Tests
             if (!exited || modules.Count != 0) throw new InvalidOperationException("关闭最后一个工具窗口后主窗口未退出");
         }
 
+        private static void AssertSafeBackgroundImport(string directory, string sample)
+        {
+            string root = Path.Combine(directory, "import-test");
+            var store = new SettingsStore(root);
+            var settings = store.Load();
+            store.Save(settings);
+            string file = Path.Combine(root, "settings.json");
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+                store.Save(settings); // any replacement while locked will fail
+            Action<string> validate = path => EmbeddedAssets.LoadFile(path);
+            string installed = store.ImportBackground(sample, validate);
+            string bad = Path.Combine(root, "invalid.png");
+            File.WriteAllText(bad, "Not a PNG");
+            bool rejected = false;
+            try { store.ImportBackground(bad, validate); }
+            catch (NotSupportedException) { rejected = true; }
+            catch (FileFormatException) { rejected = true; }
+            if (!rejected || Directory.GetFiles(root, "*.tmp").Length > 0)
+                throw new InvalidOperationException("损坏的背景未被拦截或临时文件未清理");
+            validate(installed);
+        }
+
+        private static void AssertExportDuringClose(string directory, string sample)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var main = new MainWindow(new SettingsStore(Path.Combine(directory, "export-test")));
+            main.Show();
+            ShowMode(main, "images");
+            var editor = main.Page<ImagePage>().Editor;
+            editor.AddFiles(new[] { sample });
+            GetPrivateField<Dictionary<string, Button>>(main, "detachButtons", flags)["calculator"]
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var child = GetPrivateField<Dictionary<string, MainWindow>>(main, "moduleWindows", flags)["calculator"];
+            bool confirmed = false;
+            editor.ConfirmCancelExport = delegate { confirmed = main.IsVisible; return false; };
+            var exporting = editor.ExportAsync(true, Path.Combine(directory, "close-during-export.zip"));
+            main.Close();
+            child.Close();
+            if (!confirmed || !main.IsVisible) throw new InvalidOperationException("继续导出时主窗口未恢复");
+            WaitUntil(main.Dispatcher, () => exporting.IsCompleted, 8000, "继续导出超时");
+            exporting.GetAwaiter().GetResult();
+            main.Close();
+        }
+
         private static void AssertCurrencySummaryAndConversion(MainWindow window)
         {
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-            FieldInfo matrixField = typeof(MainWindow).GetField("currencyMatrix", fields);
-            FieldInfo summaryField = typeof(MainWindow).GetField("rateCrossRates", fields);
-            FieldInfo conversionField = typeof(MainWindow).GetField("primaryConversion", fields);
-            FieldInfo valueField = typeof(MainWindow).GetField("rateValue", fields);
-            FieldInfo baseField = typeof(MainWindow).GetField("rateBaseCurrency", fields);
-            FieldInfo quoteField = typeof(MainWindow).GetField("rateQuoteCurrency", fields);
-            FieldInfo swapField = typeof(MainWindow).GetField("rateSwapButton", fields);
-            MethodInfo render = typeof(MainWindow).GetMethod("RenderConversions", fields);
-            if (matrixField == null || summaryField == null || conversionField == null || valueField == null ||
-                baseField == null || quoteField == null || swapField == null || render == null)
-            {
-                throw new InvalidOperationException("未找到汇率摘要回归测试入口");
-            }
-
-            matrixField.SetValue(
-                window,
+            var page = window.Page<CurrencyPage>();
+            var summary = GetPrivateField<TextBlock>(page, "rateCrossRates", fields);
+            var badge = GetPrivateField<TextBlock>(page, "rateBadge", fields);
+            var result = GetPrivateField<TextBlock>(GetPrivateField<object>(page, "primaryConversion", fields),
+                "Result", fields | BindingFlags.Public);
+            page.ReceiveRates(new CurrencyMatrix(new Dictionary<string, decimal> {
+                { "RUB", 1m }, { "CNY", 12m }
+            }, DateTimeOffset.Now, QuoteKind.Previous, "MOEX", null), false);
+            if (!summary.Text.Contains("—") || badge.Text != "历史")
+                throw new InvalidOperationException("历史汇率或缺失币种显示不正确");
+            page.ShowRateError(new TimeoutException());
+            if (badge.Text != "缓存") throw new InvalidOperationException("刷新失败未提示缓存");
+            page.ReceiveRates(
                 new CurrencyMatrix(
                     new Dictionary<string, decimal>
                     {
@@ -839,32 +883,19 @@ namespace WBToolbox.Native.Tests
                         { "JPY", 0.56m }
                     },
                     DateTimeOffset.Now,
-                    "视觉测试"));
-            render.Invoke(window, null);
-
-            TextBlock summary = summaryField.GetValue(window) as TextBlock;
-            object conversion = conversionField.GetValue(window);
-            FieldInfo resultField = conversion == null
-                ? null
-                : conversion.GetType().GetField("Result", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            TextBlock result = resultField == null ? null : resultField.GetValue(conversion) as TextBlock;
+                    "视觉测试"), false);
             if (summary == null || !summary.Text.Contains("USD") || !summary.Text.Contains("JPY") ||
                 summary.Text.Contains("—") || result == null || result.Text == "—")
             {
                 throw new InvalidOperationException("其他币种汇率没有显示或换算没有执行");
             }
 
-            ComboBox baseCurrency = baseField.GetValue(window) as ComboBox;
-            ComboBox quoteCurrency = quoteField.GetValue(window) as ComboBox;
-            Button swap = swapField.GetValue(window) as Button;
-            TextBlock value = valueField.GetValue(window) as TextBlock;
-            if (baseCurrency == null || quoteCurrency == null || swap == null || value == null)
-            {
-                throw new InvalidOperationException("主行情币种选择器没有初始化");
-            }
+            var baseCurrency = GetPrivateField<ComboBox>(page, "rateBaseCurrency", fields);
+            var quoteCurrency = GetPrivateField<ComboBox>(page, "rateQuoteCurrency", fields);
+            var swap = GetPrivateField<Button>(page, "rateSwapButton", fields);
+            var value = GetPrivateField<TextBlock>(page, "rateValue", fields);
             baseCurrency.SelectedItem = Currencies.Usd;
             quoteCurrency.SelectedItem = Currencies.Jpy;
-            render.Invoke(window, null);
             if (!value.Text.StartsWith("1 USD", StringComparison.Ordinal) || !value.Text.EndsWith("JPY", StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("主行情没有跟随用户选择币种");
@@ -876,7 +907,6 @@ namespace WBToolbox.Native.Tests
             }
             baseCurrency.SelectedItem = Currencies.Cny;
             quoteCurrency.SelectedItem = Currencies.Rub;
-            render.Invoke(window, null);
         }
 
         private static void AssertRoundedRectangleBadges()
@@ -934,17 +964,17 @@ namespace WBToolbox.Native.Tests
         private static void AssertEditableCommissionPricing(MainWindow window, string outputDirectory)
         {
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-            TextBox weight = GetPrivateField<TextBox>(window, "pricingWeight", fields);
-            TextBox purchase = GetPrivateField<TextBox>(window, "pricingPurchase", fields);
-            TextBox commissionRate = GetPrivateField<TextBox>(window, "pricingCommissionRate", fields);
-            TextBox profitRate = GetPrivateField<TextBox>(window, "pricingProfitRate", fields);
-            TextBox categorySearch = GetPrivateField<TextBox>(window, "pricingCategorySearch", fields);
-            ListBox categoryResults = GetPrivateField<ListBox>(window, "pricingCategoryResults", fields);
-            Popup categoryPopup = GetPrivateField<Popup>(window, "pricingCategoryPopup", fields);
-            TextBlock salePrice = GetPrivateField<TextBlock>(window, "pricingSalePrice", fields);
-            TextBlock commission = GetPrivateField<TextBlock>(window, "pricingCommission", fields);
-            TextBlock formula = GetPrivateField<TextBlock>(window, "pricingFormula", fields);
-            TextBlock status = GetPrivateField<TextBlock>(window, "pricingStatus", fields);
+            TextBox weight = GetPrivateField<TextBox>(window.Page<PricingPage>(), "pricingWeight", fields);
+            TextBox purchase = GetPrivateField<TextBox>(window.Page<PricingPage>(), "pricingPurchase", fields);
+            TextBox commissionRate = GetPrivateField<TextBox>(window.Page<PricingPage>(), "pricingCommissionRate", fields);
+            TextBox profitRate = GetPrivateField<TextBox>(window.Page<PricingPage>(), "pricingProfitRate", fields);
+            TextBox categorySearch = GetPrivateField<TextBox>(window.Page<PricingPage>(), "pricingCategorySearch", fields);
+            ListBox categoryResults = GetPrivateField<ListBox>(window.Page<PricingPage>(), "pricingCategoryResults", fields);
+            Popup categoryPopup = GetPrivateField<Popup>(window.Page<PricingPage>(), "pricingCategoryPopup", fields);
+            TextBlock salePrice = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingSalePrice", fields);
+            TextBlock commission = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingCommission", fields);
+            TextBlock formula = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingFormula", fields);
+            TextBlock status = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingStatus", fields);
 
             decimal migratedCommission;
             if (!decimal.TryParse(commissionRate.Text, out migratedCommission) || migratedCommission != 22m)
@@ -982,9 +1012,9 @@ namespace WBToolbox.Native.Tests
                 throw new InvalidOperationException("输入“门”没有找到建筑材料 / 大门类目");
             }
             categoryResults.SelectedItem = gate;
-            typeof(MainWindow).GetMethod(
+            typeof(PricingPage).GetMethod(
                 "ChooseHighlightedPricingCategory", BindingFlags.Instance | BindingFlags.NonPublic)
-                .Invoke(window, null);
+                .Invoke(window.Page<PricingPage>(), null);
             Wait(window.Dispatcher, 60);
             decimal categoryCommission;
             if (!decimal.TryParse(commissionRate.Text, out categoryCommission) ||
@@ -1018,11 +1048,11 @@ namespace WBToolbox.Native.Tests
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             foreach (string name in new[] { "pricingProfit", "pricingRubPrice", "pricingLogistics", "pricingCommission" })
             {
-                TextBlock amount = GetPrivateField<TextBlock>(window, name, flags);
+                TextBlock amount = GetPrivateField<TextBlock>(window.Page<PricingPage>(), name, flags);
                 if (amount.FontSize < 17 || amount.ActualHeight > amount.FontSize * 1.8)
                     throw new InvalidOperationException("定价明细字号过小或示例金额换行：" + name);
             }
-            TextBlock formula = GetPrivateField<TextBlock>(window, "pricingFormula", flags);
+            TextBlock formula = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingFormula", flags);
             if (formula.FontSize < 13 || formula.LineHeight < 19 || formula.Text.Split('\n').Length < 3 ||
                 !formula.Text.EndsWith(53.5m.ToString("G29") + "%"))
                 throw new InvalidOperationException("计算说明未分行显示");
@@ -1231,10 +1261,10 @@ namespace WBToolbox.Native.Tests
             return false;
         }
 
-        private static T GetPrivateField<T>(MainWindow window, string name, BindingFlags flags)
+        private static T GetPrivateField<T>(object window, string name, BindingFlags flags)
             where T : class
         {
-            FieldInfo field = typeof(MainWindow).GetField(name, flags);
+            FieldInfo field = window.GetType().GetField(name, flags);
             T value = field == null ? null : field.GetValue(window) as T;
             if (value == null)
             {
@@ -1379,8 +1409,7 @@ namespace WBToolbox.Native.Tests
             {
                 throw new InvalidOperationException("默认背景错误地启动了视频解码器");
             }
-            FieldInfo mediaField = typeof(VideoBackgroundPresenter).GetField("activeMedia", fields);
-            if (mediaField == null || mediaField.GetValue(presenter) != null)
+            if (presenter.ActivePlayer != null)
             {
                 throw new InvalidOperationException("未使用视频背景时仍创建了媒体解码器");
             }
@@ -1538,11 +1567,7 @@ namespace WBToolbox.Native.Tests
                 1000,
                 "视频首帧遮罩就绪后仍未报告可显示状态");
             presenter.PlaybackReady -= playbackReadyHandler;
-            FieldInfo activeMediaField = typeof(VideoBackgroundPresenter)
-                .GetField("activeMedia", fields);
-            MediaElement activeMedia = activeMediaField == null
-                ? null
-                : activeMediaField.GetValue(presenter) as MediaElement;
+            var activeMedia = presenter.ActivePlayer;
             if (activeMedia == null)
                 throw new InvalidOperationException("视频背景没有活动播放器");
             presenter.SetPlaying(false);
@@ -1603,9 +1628,7 @@ namespace WBToolbox.Native.Tests
                 window.Dispatcher,
                 delegate
                 {
-                    MediaElement active = activeMediaField == null
-                        ? null
-                        : activeMediaField.GetValue(presenter) as MediaElement;
+                    var active = presenter.ActivePlayer;
                     return active != null && active.NaturalDuration.HasTimeSpan &&
                         (active.NaturalDuration.TimeSpan - active.Position).TotalMilliseconds <= 220;
                 },
@@ -1627,29 +1650,28 @@ namespace WBToolbox.Native.Tests
                 delegate { return presenter.CompletedLoopCount >= 2; },
                 3000,
                 "视频背景没有完成第二次原播放器循环");
-            if (double.IsNaN(presenter.LastLoopRestartMilliseconds) ||
-                presenter.LastLoopRestartMilliseconds > 40)
-            {
-                throw new InvalidOperationException(
-                    "视频循环从 " + presenter.LastLoopRestartMilliseconds.ToString("0.0") +
-                    "ms 开始，首尾衔接会跳过视频开头");
-            }
-            if (double.IsNaN(presenter.LastLoopEndRemainingMilliseconds) ||
-                presenter.LastLoopEndRemainingMilliseconds > 35)
-            {
-                throw new InvalidOperationException(
-                    "视频提前 " + presenter.LastLoopEndRemainingMilliseconds.ToString("0.0") +
-                    "ms 切换，首尾衔接会跳过视频结尾");
-            }
-            Console.WriteLine(
-                "Video loop handoff: incoming=" +
-                presenter.LastLoopRestartMilliseconds.ToString("0.0") +
-                "ms, outgoing remaining=" +
-                presenter.LastLoopEndRemainingMilliseconds.ToString("0.0") + "ms");
+            if (presenter.ActivePlayer != activeMedia || !presenter.UsesLoopFrameCover)
+                throw new InvalidOperationException("视频循环后不应更换播放器或丢失首帧遮罩");
+            Console.WriteLine("PASS: two complete video loops on the same player and cover");
             Wait(window.Dispatcher, 180);
             CaptureScreen(window, Path.Combine(outputDirectory, "16-video-gapless-loop.png"));
             window.Topmost = wasTopmost;
-            presenter.CloseMedia();
+            var playback = GetPrivateField<VideoPlayback>(window, "videoPlayback", fields);
+            using (var second = new VideoBackgroundPresenter(playback))
+            {
+                second.Open(videoPath, new Rect(0, 0, 1, 1));
+                second.SetPlaying(true);
+                if (second.ActivePlayer != activeMedia || !second.LoopFrameCoverReady)
+                    throw new InvalidOperationException("独立窗口没有复用视频播放器或封面");
+                presenter.SetPlaying(false);
+                if (!presenter.IsFrameCoverVisible || second.IsFrameCoverVisible)
+                    throw new InvalidOperationException("暂停遮罩错误地影响了其他窗口");
+                presenter.CloseMedia();
+                double before = activeMedia.Position.TotalMilliseconds;
+                WaitUntil(window.Dispatcher, () => Math.Abs(activeMedia.Position.TotalMilliseconds - before) > 30,
+                    1000, "关闭一个视频窗口后其他窗口未继续播放");
+            }
+            if (playback.Player != null) throw new InvalidOperationException("最后一个视频窗口关闭后未释放播放器");
         }
 
         private static void AssertDpiAwareBackgroundCache(MainWindow window)
@@ -1705,15 +1727,15 @@ namespace WBToolbox.Native.Tests
             ShowMode(window, "translation");
             Wait(window.Dispatcher, 600);
             BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            var source = GetPrivateField<TextBox>(window, "translationSource", flags);
-            var engine = GetPrivateField<ComboBox>(window, "translationEngine", flags);
-            var target = GetPrivateField<ComboBox>(window, "targetLanguage", flags);
-            var open = GetPrivateField<Button>(window, "translateButton", flags);
+            var source = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationSource", flags);
+            var engine = GetPrivateField<ComboBox>(window.Page<TranslationPage>(), "translationEngine", flags);
+            var target = GetPrivateField<ComboBox>(window.Page<TranslationPage>(), "targetLanguage", flags);
+            var open = GetPrivateField<Button>(window.Page<TranslationPage>(), "translateButton", flags);
             engine.SelectedItem = "Yandex 网页版";
             target.SelectedIndex = 0;
             source.Text = "Здравствуйте! Когда будет отправлен мой заказ?";
             open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var web = GetPrivateField<YandexWebPanel>(window, "yandexWeb", flags);
+            var web = GetPrivateField<YandexWebPanel>(window.Page<TranslationPage>(), "yandexWeb", flags);
             var field = typeof(YandexWebPanel).GetField("browser", flags);
             Wait(window.Dispatcher, 12000);
             CaptureScreen(window, Path.Combine(outputDirectory, "web.png"));
@@ -1737,7 +1759,7 @@ namespace WBToolbox.Native.Tests
             ShowMode(window, "translation");
             Wait(window.Dispatcher, 650);
             if (!view.IsVisible || view.CoreWebView2 == null) throw new InvalidOperationException("切换模块丢失网页");
-            typeof(MainWindow).GetMethod("CloseYandexWeb", flags).Invoke(window, null);
+            typeof(TranslationPage).GetMethod("CloseYandexWeb", flags).Invoke(window.Page<TranslationPage>(), null);
             Wait(window.Dispatcher, 150);
             if (!source.IsVisible || !source.Text.StartsWith("Здравствуйте") || field.GetValue(web) != null)
                 throw new InvalidOperationException("返回编辑没有保留原文或释放网页");
@@ -1746,19 +1768,19 @@ namespace WBToolbox.Native.Tests
         private static void AssertTranslationLayout(MainWindow window, string outputDirectory)
         {
             BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            TextBox source = GetPrivateField<TextBox>(window, "translationSource", flags);
-            TextBox result = GetPrivateField<TextBox>(window, "translationResult", flags);
-            Thumb grip = GetPrivateField<Thumb>(window, "translationGrip", flags);
-            ComboBox engine = GetPrivateField<ComboBox>(window, "translationEngine", flags);
+            TextBox source = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationSource", flags);
+            TextBox result = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationResult", flags);
+            Thumb grip = GetPrivateField<Thumb>(window.Page<TranslationPage>(), "translationGrip", flags);
+            ComboBox engine = GetPrivateField<ComboBox>(window.Page<TranslationPage>(), "translationEngine", flags);
             double height = window.Height, width = window.Width;
             double sourceHeight = source.ActualHeight, resultHeight = result.ActualHeight;
             double font = source.FontSize;
-            foreach (Control control in new Control[] { source, result, GetPrivateField<Button>(window, "translateButton", flags) })
+            foreach (Control control in new Control[] { source, result, GetPrivateField<Button>(window.Page<TranslationPage>(), "translateButton", flags) })
                 if (!(VisualTreeHelper.GetChild(control, 0) is GlassBorder))
                     throw new InvalidOperationException("翻译输入、输出或按钮未使用动态玻璃模板");
             if (font < 16 || engine.FontSize < 14) throw new InvalidOperationException("翻译正文或引擎选择器字号过小");
             if (GetPrivateField<Button>(window, "appearanceButton", flags).FocusVisualStyle != null ||
-                GetPrivateField<Button>(window, "translateButton", flags).FocusVisualStyle != null)
+                GetPrivateField<Button>(window.Page<TranslationPage>(), "translateButton", flags).FocusVisualStyle != null)
                 throw new InvalidOperationException("按钮仍有系统虚线");
             window.Height += 180;
             window.Width += 80;
@@ -1788,7 +1810,7 @@ namespace WBToolbox.Native.Tests
                 YandexWebPanel.Allowed("https://translate.yandex.com.example.org/") ||
                 YandexWebPanel.Allowed("http://translate.yandex.com/") ||
                 YandexWebPanel.Allowed("file:///example.txt") ||
-                typeof(MainWindow).GetField("yandexWeb", flags).GetValue(window) != null)
+                typeof(TranslationPage).GetField("yandexWeb", flags).GetValue(window.Page<TranslationPage>()) != null)
                 throw new InvalidOperationException("内嵌网页应按需启动且限制站外跳转");
             AssertResponsiveLayout(window);
             Capture(window, Path.Combine(outputDirectory, "02-translation-small.png"));
@@ -1801,25 +1823,25 @@ namespace WBToolbox.Native.Tests
         private static void AssertLatestTranslationWins(MainWindow window)
         {
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-            FieldInfo serviceField = typeof(MainWindow).GetField("translationService", fields);
-            FieldInfo sourceField = typeof(MainWindow).GetField("translationSource", fields);
-            FieldInfo resultField = typeof(MainWindow).GetField("translationResult", fields);
-            FieldInfo buttonField = typeof(MainWindow).GetField("translateButton", fields);
-            MethodInfo translate = typeof(MainWindow).GetMethod("TranslateAsync", fields);
+            FieldInfo serviceField = typeof(TranslationPage).GetField("translationService", fields);
+            FieldInfo sourceField = typeof(TranslationPage).GetField("translationSource", fields);
+            FieldInfo resultField = typeof(TranslationPage).GetField("translationResult", fields);
+            FieldInfo buttonField = typeof(TranslationPage).GetField("translateButton", fields);
+            MethodInfo translate = typeof(TranslationPage).GetMethod("TranslateAsync", fields);
             if (serviceField == null || sourceField == null || resultField == null ||
                 buttonField == null || translate == null)
             {
                 throw new InvalidOperationException("未找到翻译并发回归测试入口");
             }
 
-            TextBox source = sourceField.GetValue(window) as TextBox;
-            TextBox result = resultField.GetValue(window) as TextBox;
-            Button button = buttonField.GetValue(window) as Button;
-            serviceField.SetValue(window, new OutOfOrderTranslationService());
+            TextBox source = sourceField.GetValue(window.Page<TranslationPage>()) as TextBox;
+            TextBox result = resultField.GetValue(window.Page<TranslationPage>()) as TextBox;
+            Button button = buttonField.GetValue(window.Page<TranslationPage>()) as Button;
+            serviceField.SetValue(window.Page<TranslationPage>(), new OutOfOrderTranslationService());
             source.Text = "first";
-            Task first = translate.Invoke(window, null) as Task;
+            Task first = translate.Invoke(window.Page<TranslationPage>(), null) as Task;
             source.Text = "second";
-            Task second = translate.Invoke(window, null) as Task;
+            Task second = translate.Invoke(window.Page<TranslationPage>(), null) as Task;
             Wait(window.Dispatcher, 260);
             if (first == null || second == null || !first.IsCompleted || !second.IsCompleted ||
                 result.Text != "second" || button == null || !button.IsEnabled)
@@ -1836,13 +1858,13 @@ namespace WBToolbox.Native.Tests
         private static void AssertChangedTranslationIsDiscarded(MainWindow window)
         {
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-            TextBox source = GetPrivateField<TextBox>(window, "translationSource", fields);
-            TextBox result = GetPrivateField<TextBox>(window, "translationResult", fields);
-            ComboBox target = GetPrivateField<ComboBox>(window, "targetLanguage", fields);
-            Button copy = GetPrivateField<Button>(window, "translationCopyButton", fields);
-            MethodInfo translate = typeof(MainWindow).GetMethod("TranslateAsync", fields);
+            TextBox source = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationSource", fields);
+            TextBox result = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationResult", fields);
+            ComboBox target = GetPrivateField<ComboBox>(window.Page<TranslationPage>(), "targetLanguage", fields);
+            Button copy = GetPrivateField<Button>(window.Page<TranslationPage>(), "translationCopyButton", fields);
+            MethodInfo translate = typeof(TranslationPage).GetMethod("TranslateAsync", fields);
             source.Text = "pending";
-            Task pending = translate.Invoke(window, null) as Task;
+            Task pending = translate.Invoke(window.Page<TranslationPage>(), null) as Task;
             int previousTarget = target.SelectedIndex;
             target.SelectedIndex = (previousTarget + 1) % target.Items.Count;
             Wait(window.Dispatcher, 80);
@@ -1850,7 +1872,7 @@ namespace WBToolbox.Native.Tests
                 throw new InvalidOperationException("切换目标语言后仍显示过期译文");
             target.SelectedIndex = previousTarget;
             source.Text = "another request";
-            translate.Invoke(window, null);
+            translate.Invoke(window.Page<TranslationPage>(), null);
             source.Clear();
             Wait(window.Dispatcher, 80);
             if (result.Text.Length != 0 || copy.IsEnabled)
@@ -1860,20 +1882,20 @@ namespace WBToolbox.Native.Tests
         private static void AssertTranslationFeedbackAndCancellation(MainWindow window)
         {
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-            FieldInfo serviceField = typeof(MainWindow).GetField("translationService", fields);
-            MethodInfo translate = typeof(MainWindow).GetMethod("TranslateAsync", fields);
-            ITranslationService previousService = (ITranslationService)serviceField.GetValue(window);
-            TextBox source = GetPrivateField<TextBox>(window, "translationSource", fields);
-            TextBox result = GetPrivateField<TextBox>(window, "translationResult", fields);
-            TextBlock status = GetPrivateField<TextBlock>(window, "translationStatus", fields);
-            Button button = GetPrivateField<Button>(window, "translateButton", fields);
-            Button copy = GetPrivateField<Button>(window, "translationCopyButton", fields);
+            FieldInfo serviceField = typeof(TranslationPage).GetField("translationService", fields);
+            MethodInfo translate = typeof(TranslationPage).GetMethod("TranslateAsync", fields);
+            ITranslationService previousService = (ITranslationService)serviceField.GetValue(window.Page<TranslationPage>());
+            TextBox source = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationSource", fields);
+            TextBox result = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationResult", fields);
+            TextBlock status = GetPrivateField<TextBlock>(window.Page<TranslationPage>(), "translationStatus", fields);
+            Button button = GetPrivateField<Button>(window.Page<TranslationPage>(), "translateButton", fields);
+            Button copy = GetPrivateField<Button>(window.Page<TranslationPage>(), "translationCopyButton", fields);
             try
             {
                 ControlledTranslationService success = new ControlledTranslationService();
-                serviceField.SetValue(window, success);
+                serviceField.SetValue(window.Page<TranslationPage>(), success);
                 source.Text = "successful request";
-                Task completed = (Task)translate.Invoke(window, null);
+                Task completed = (Task)translate.Invoke(window.Page<TranslationPage>(), null);
                 success.Complete("可复制的上一条译文");
                 WaitUntil(window.Dispatcher, delegate { return completed.IsCompleted; }, 600,
                     "离线成功翻译未完成");
@@ -1882,8 +1904,8 @@ namespace WBToolbox.Native.Tests
                     throw new InvalidOperationException("翻译成功后没有恢复按钮和复制状态");
 
                 ControlledTranslationService pendingService = new ControlledTranslationService();
-                serviceField.SetValue(window, pendingService);
-                Task pending = (Task)translate.Invoke(window, null);
+                serviceField.SetValue(window.Page<TranslationPage>(), pendingService);
+                Task pending = (Task)translate.Invoke(window.Page<TranslationPage>(), null);
                 if (!button.IsEnabled || !Equals(button.Content, "取消翻译") ||
                     result.Text.Length != 0 || copy.IsEnabled || status.Text != "正在翻译…")
                     throw new InvalidOperationException("等待翻译时不能取消或仍保留上一条译文");
@@ -1901,8 +1923,8 @@ namespace WBToolbox.Native.Tests
                     throw new InvalidOperationException("取消翻译后没有清理结果或恢复立即翻译按钮");
 
                 ControlledTranslationService lateService = new ControlledTranslationService(false);
-                serviceField.SetValue(window, lateService);
-                Task late = (Task)translate.Invoke(window, null);
+                serviceField.SetValue(window.Page<TranslationPage>(), lateService);
+                Task late = (Task)translate.Invoke(window.Page<TranslationPage>(), null);
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
                 if (!lateService.CancellationObserved)
                     throw new InvalidOperationException("取消按钮没有向翻译服务发送取消信号");
@@ -1916,31 +1938,31 @@ namespace WBToolbox.Native.Tests
             finally
             {
                 source.Clear();
-                serviceField.SetValue(window, previousService);
+                serviceField.SetValue(window.Page<TranslationPage>(), previousService);
             }
         }
 
         private static void AssertStaleTranslationFeedbackIsDiscarded(MainWindow window)
         {
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-            FieldInfo serviceField = typeof(MainWindow).GetField("translationService", fields);
-            MethodInfo translate = typeof(MainWindow).GetMethod("TranslateAsync", fields);
-            ITranslationService previousService = (ITranslationService)serviceField.GetValue(window);
-            TextBox source = GetPrivateField<TextBox>(window, "translationSource", fields);
-            TextBox result = GetPrivateField<TextBox>(window, "translationResult", fields);
-            TextBlock status = GetPrivateField<TextBlock>(window, "translationStatus", fields);
-            ComboBox target = GetPrivateField<ComboBox>(window, "targetLanguage", fields);
-            Button button = GetPrivateField<Button>(window, "translateButton", fields);
-            Button copy = GetPrivateField<Button>(window, "translationCopyButton", fields);
+            FieldInfo serviceField = typeof(TranslationPage).GetField("translationService", fields);
+            MethodInfo translate = typeof(TranslationPage).GetMethod("TranslateAsync", fields);
+            ITranslationService previousService = (ITranslationService)serviceField.GetValue(window.Page<TranslationPage>());
+            TextBox source = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationSource", fields);
+            TextBox result = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationResult", fields);
+            TextBlock status = GetPrivateField<TextBlock>(window.Page<TranslationPage>(), "translationStatus", fields);
+            ComboBox target = GetPrivateField<ComboBox>(window.Page<TranslationPage>(), "targetLanguage", fields);
+            Button button = GetPrivateField<Button>(window.Page<TranslationPage>(), "translateButton", fields);
+            Button copy = GetPrivateField<Button>(window.Page<TranslationPage>(), "translationCopyButton", fields);
             int previousTarget = target.SelectedIndex;
             try
             {
                 foreach (bool changeTarget in new[] { false, true })
                 {
                     ControlledTranslationService staleService = new ControlledTranslationService(false);
-                    serviceField.SetValue(window, staleService);
+                    serviceField.SetValue(window.Page<TranslationPage>(), staleService);
                     source.Text = changeTarget ? "old target request" : "old text request";
-                    Task stale = (Task)translate.Invoke(window, null);
+                    Task stale = (Task)translate.Invoke(window.Page<TranslationPage>(), null);
                     if (changeTarget) target.SelectedIndex = (previousTarget + 1) % target.Items.Count;
                     else source.Text = "new text without a translation request";
                     string invalidatedStatus = status.Text;
@@ -1961,27 +1983,27 @@ namespace WBToolbox.Native.Tests
             {
                 target.SelectedIndex = previousTarget;
                 source.Clear();
-                serviceField.SetValue(window, previousService);
+                serviceField.SetValue(window.Page<TranslationPage>(), previousService);
             }
         }
 
         private static void AssertTranslationFailurePresentation(MainWindow window, string outputDirectory)
         {
             BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-            FieldInfo serviceField = typeof(MainWindow).GetField("translationService", fields);
-            MethodInfo translate = typeof(MainWindow).GetMethod("TranslateAsync", fields);
-            ITranslationService previousService = (ITranslationService)serviceField.GetValue(window);
-            TextBox source = GetPrivateField<TextBox>(window, "translationSource", fields);
-            TextBox result = GetPrivateField<TextBox>(window, "translationResult", fields);
-            TextBlock status = GetPrivateField<TextBlock>(window, "translationStatus", fields);
-            Button button = GetPrivateField<Button>(window, "translateButton", fields);
-            Button copy = GetPrivateField<Button>(window, "translationCopyButton", fields);
+            FieldInfo serviceField = typeof(TranslationPage).GetField("translationService", fields);
+            MethodInfo translate = typeof(TranslationPage).GetMethod("TranslateAsync", fields);
+            ITranslationService previousService = (ITranslationService)serviceField.GetValue(window.Page<TranslationPage>());
+            TextBox source = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationSource", fields);
+            TextBox result = GetPrivateField<TextBox>(window.Page<TranslationPage>(), "translationResult", fields);
+            TextBlock status = GetPrivateField<TextBlock>(window.Page<TranslationPage>(), "translationStatus", fields);
+            Button button = GetPrivateField<Button>(window.Page<TranslationPage>(), "translateButton", fields);
+            Button copy = GetPrivateField<Button>(window.Page<TranslationPage>(), "translationCopyButton", fields);
             try
             {
                 ControlledTranslationService unavailableService = new ControlledTranslationService();
-                serviceField.SetValue(window, unavailableService);
+                serviceField.SetValue(window.Page<TranslationPage>(), unavailableService);
                 source.Text = "你好，请问我的包裹什么时候发出？";
-                Task failed = (Task)translate.Invoke(window, null);
+                Task failed = (Task)translate.Invoke(window.Page<TranslationPage>(), null);
                 string details = "Google：HTTP 429，请求频率受限；公共备用接口连接超时。\n" +
                     "MyMemory：今日配额不足，请稍后重试。完整诊断信息应可悬停阅读，不能挤进单行状态栏。";
                 TranslationUnavailableException error = new TranslationUnavailableException(
@@ -2007,8 +2029,8 @@ namespace WBToolbox.Native.Tests
                 Capture(window, Path.Combine(outputDirectory, "02-translation-error-dark.png"));
 
                 ControlledTranslationService retry = new ControlledTranslationService();
-                serviceField.SetValue(window, retry);
-                Task retried = (Task)translate.Invoke(window, null);
+                serviceField.SetValue(window.Page<TranslationPage>(), retry);
+                Task retried = (Task)translate.Invoke(window.Page<TranslationPage>(), null);
                 if (status.ToolTip != null)
                     throw new InvalidOperationException("重新翻译后仍显示旧错误诊断");
                 retry.Complete("Здравствуйте, когда отправят мою посылку?");
@@ -2021,7 +2043,7 @@ namespace WBToolbox.Native.Tests
             finally
             {
                 source.Clear();
-                serviceField.SetValue(window, previousService);
+                serviceField.SetValue(window.Page<TranslationPage>(), previousService);
             }
         }
 

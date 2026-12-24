@@ -1,20 +1,16 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using System.Windows.Threading;
 using WBToolbox.Native.Core;
 using WBToolbox.Native.Services;
 
 namespace WBToolbox.Native.UI
 {
-    internal sealed partial class MainWindow
+    internal sealed class CurrencyPage : ToolPage, IRateConsumer
     {
         private sealed class ConversionRow
         {
@@ -25,7 +21,10 @@ namespace WBToolbox.Native.UI
             internal TextBlock Detail;
         }
 
-        private RateFeed rateFeed;
+        private readonly RateFeed rateFeed;
+        private string lastError;
+
+        internal CurrencyPage(RateFeed rates) { rateFeed = rates; }
         private CurrencyMatrix currencyMatrix;
         private decimal adjustmentRate;
         private ConversionRow primaryConversion;
@@ -42,7 +41,7 @@ namespace WBToolbox.Native.UI
         private Button refreshButton;
         private bool changingRatePair;
 
-        private FrameworkElement BuildCurrencyPanel()
+        protected override FrameworkElement Build()
         {
             adjustmentRate = settings.AdjustmentRate;
 
@@ -94,7 +93,7 @@ namespace WBToolbox.Native.UI
             refreshButton.FontSize = 13;
             refreshButton.Click += async delegate
             {
-                if (toolbox.rateFeed != null) await toolbox.rateFeed.RefreshAsync(true);
+                await rateFeed.RefreshAsync(true);
             };
             Grid.SetColumn(refreshButton, 1);
             heading.Children.Add(refreshButton);
@@ -129,7 +128,7 @@ namespace WBToolbox.Native.UI
             rateStatus.VerticalAlignment = VerticalAlignment.Center;
             rateStatus.TextTrimming = TextTrimming.CharacterEllipsis;
             rateStatus.TextWrapping = TextWrapping.NoWrap;
-            rateStatus.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("Text") { Source = rateStatus });
+            rateStatus.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding("Text") { Source = rateStatus });
             rateStatus.Margin = new Thickness(7, 0, 6, 0);
             Grid.SetColumn(rateStatus, 1);
             statusLine.Children.Add(rateStatus);
@@ -403,7 +402,7 @@ namespace WBToolbox.Native.UI
             {
                 settings.AdjustmentRate = adjustmentRate;
                 SaveSettingsQuietly();
-                footerStatus.Text = "调整比例已保存";
+                Report("调整比例已保存");
                 Motion.Pop(save);
             };
             Grid.SetColumn(save, 1);
@@ -416,7 +415,7 @@ namespace WBToolbox.Native.UI
                 adjustmentInput.Text = adjustmentRate.ToString(CultureInfo.CurrentCulture);
                 settings.AdjustmentRate = adjustmentRate;
                 SaveSettingsQuietly();
-                footerStatus.Text = "已恢复并保存默认值 5%";
+                Report("已恢复并保存默认值 5%");
             };
             Grid.SetColumn(reset, 2);
             controls.Children.Add(reset);
@@ -433,166 +432,48 @@ namespace WBToolbox.Native.UI
             return divider;
         }
 
-        // All tool windows share the primary window's dispatcher and one polling loop.
-        private sealed class RateFeed : IDisposable
+        public void ShowRateLoading(bool manual)
         {
-            private readonly ExchangeRateService service = new ExchangeRateService();
-            private readonly HashSet<MainWindow> subscribers = new HashSet<MainWindow>();
-            private readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
-            private CurrencyMatrix latest;
-            private CancellationTokenSource request;
-            private Task pending = Task.FromResult(0);
-
-            internal RateFeed()
-            {
-                timer.Tick += async delegate { await RefreshAsync(false); };
-            }
-
-            internal Task SubscribeAsync(MainWindow window)
-            {
-                subscribers.Add(window);
-                timer.Start();
-                // A window may switch directly between pricing and exchange without unsubscribing.
-                if (latest != null) window.ReceiveRates(latest, false);
-                if (!pending.IsCompleted)
-                {
-                    window.ShowRateLoading(false);
-                    return pending;
-                }
-                return latest == null || DateTimeOffset.Now - latest.UpdatedAt >= timer.Interval
-                    ? RefreshAsync(false)
-                    : pending;
-            }
-
-            internal void Unsubscribe(MainWindow window)
-            {
-                if (!subscribers.Remove(window) || subscribers.Count != 0) return;
-                timer.Stop();
-                if (request != null) request.Cancel();
-            }
-
-            internal Task RefreshAsync(bool manual)
-            {
-                if (subscribers.Count > 0 && pending.IsCompleted) pending = FetchAsync(manual);
-                return pending;
-            }
-
-            private async Task FetchAsync(bool manual)
-            {
-                // If a window reopens during cancellation, finish the old request before retrying.
-                while (subscribers.Count > 0)
-                {
-                    foreach (MainWindow window in subscribers) window.ShowRateLoading(manual);
-                    using (CancellationTokenSource cancellation = new CancellationTokenSource())
-                    {
-                        request = cancellation;
-                        CurrencyMatrix result;
-                        try
-                        {
-                            result = await service.FetchAsync(cancellation.Token);
-                        }
-                        catch (Exception error)
-                        {
-                            if (cancellation.IsCancellationRequested) continue;
-                            foreach (MainWindow window in subscribers) window.ShowRateError(error);
-                            return;
-                        }
-                        finally
-                        {
-                            request = null;
-                        }
-                        if (cancellation.IsCancellationRequested) continue;
-                        latest = result;
-                        foreach (MainWindow window in subscribers) window.ReceiveRates(result, true);
-                        return;
-                    }
-                }
-            }
-
-            public void Dispose()
-            {
-                timer.Stop();
-                subscribers.Clear();
-                if (request != null) request.Cancel();
-                service.Dispose();
-            }
-        }
-
-        private async Task ResumeCurrencyFeatureAsync()
-        {
-            if (closed || toolbox.closed || (activeMode != "currency" && activeMode != "pricing") ||
-                !IsVisible || WindowState == WindowState.Minimized || miniTransitioning ||
-                miniWindow != null || backgroundVideoDockPaused)
-            {
-                return;
-            }
-            if (toolbox.rateFeed == null) toolbox.rateFeed = new RateFeed();
-            await toolbox.rateFeed.SubscribeAsync(this);
-        }
-
-        private void ResumeCurrencyFeatureInBackground()
-        {
-            Dispatcher.BeginInvoke(new Action(async delegate { await ResumeCurrencyFeatureAsync(); }));
-        }
-
-        private void PauseCurrencyFeature()
-        {
-            if (toolbox.rateFeed != null) toolbox.rateFeed.Unsubscribe(this);
-            if (refreshButton != null) refreshButton.IsEnabled = true;
-            if (rateBadge != null && rateStatus != null)
-            {
-                rateBadge.Text = "暂停";
-                rateStatus.Text = currencyMatrix == null
-                    ? "行情刷新已暂停"
-                    : "已暂停 · 显示最近行情";
-            }
-        }
-
-        private void ShowRateLoading(bool manual)
-        {
-            if (activeMode != "currency" || refreshButton == null) return;
             refreshButton.IsEnabled = false;
             rateBadge.Text = "连接中";
             rateStatus.Text = manual ? "正在手动刷新行情…" : "正在连接 MOEX 与俄罗斯央行…";
-            footerStatus.Text = "正在更新行情";
+            Report("正在更新行情");
         }
 
-        private void ReceiveRates(CurrencyMatrix matrix, bool animate)
+        public void ReceiveRates(CurrencyMatrix matrix, bool animate)
         {
             currencyMatrix = matrix;
-            if (activeMode == "pricing")
-            {
-                RenderPricing();
-                footerStatus.Text = "DPX 东莞自发货定价参考";
-                return;
-            }
-            if (activeMode != "currency" || refreshButton == null) return;
             refreshButton.IsEnabled = true;
-            rateBadge.Text = "实时";
-            rateBadge.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.SuccessBrush);
-            rateStatus.Text = matrix.Source + " · " + matrix.UpdatedAt.LocalDateTime.ToString("HH:mm:ss");
-            footerStatus.Text = "仅供参考 · MOEX 行情 · CBR 备用";
+            lastError = null;
             RenderConversions();
+            Report(DefaultFooter);
             if (animate) Motion.Pop(rateValue);
         }
 
-        private void ShowRateError(Exception error)
+        public void ShowRateError(Exception error)
         {
-            if (activeMode == "pricing")
-            {
-                footerStatus.Text = currencyMatrix == null
-                    ? "暂时无法获取卢布汇率 · 人民币定价不受影响"
-                    : "更新失败 · 卢布售价使用上次汇率";
-                return;
-            }
-            if (activeMode != "currency" || refreshButton == null) return;
             refreshButton.IsEnabled = true;
-            rateBadge.Text = currencyMatrix == null ? "暂无" : "缓存";
-            rateBadge.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.DangerBrush);
-            rateStatus.Text = error is OperationCanceledException ? "行情刷新超时" : "网络异常 · " + error.Message;
-            footerStatus.Text = currencyMatrix == null
-                ? "暂无可用汇率，请检查网络连接"
-                : "更新失败 · 显示最近行情";
+            lastError = error is OperationCanceledException ? "行情刷新超时" : "网络异常 · " + error.Message;
+            RenderQuoteStatus(null, null);
+            Report(currencyMatrix == null ? "暂无可用汇率，请检查网络连接" : "更新失败 · 显示最近行情");
+        }
+
+        private void RenderQuoteStatus(string from, string to)
+        {
+            bool cached = lastError != null;
+            string badge = cached ? (currencyMatrix == null ? "暂无" : "缓存") : currencyMatrix.BadgeFor(from, to);
+            rateBadge.Text = badge;
+            rateBadge.SetResourceReference(TextBlock.ForegroundProperty, cached || badge == "暂无"
+                ? UiFactory.DangerBrush : badge == "历史" ? UiFactory.MutedBrush : UiFactory.SuccessBrush);
+            rateStatus.Text = cached ? lastError : currencyMatrix.SourceFor(from, to) +
+                " · 检查 " + currencyMatrix.UpdatedAt.LocalDateTime.ToString("HH:mm:ss");
+        }
+
+        private string DisplayRate(string from, string to, decimal unit)
+        {
+            decimal rate;
+            return currencyMatrix.TryGetRate(from, to, out rate)
+                ? (unit * rate).ToString("N4", CultureInfo.CurrentCulture) : "—";
         }
 
         private void RenderConversions()
@@ -606,16 +487,12 @@ namespace WBToolbox.Native.UI
                     ? Currencies.Rub
                     : rateQuoteCurrency.SelectedItem as CurrencyInfo ?? Currencies.Rub;
                 decimal unit = string.Equals(from.Code, Currencies.Jpy.Code, StringComparison.OrdinalIgnoreCase) ? 100m : 1m;
-                decimal displayRate = currencyMatrix.GetRate(from.Code, to.Code) * unit;
+                if (refreshButton.IsEnabled) RenderQuoteStatus(from.Code, to.Code);
                 rateValue.Text = unit.ToString("0", CultureInfo.CurrentCulture) + " " + from.Code + " = " +
-                    displayRate.ToString("N4", CultureInfo.CurrentCulture) + " " + to.Code;
-                if (rateCrossRates != null)
-                {
-                    decimal usdRate = currencyMatrix.GetRate(Currencies.Usd.Code, Currencies.Rub.Code);
-                    decimal jpyRate = currencyMatrix.GetRate(Currencies.Jpy.Code, Currencies.Rub.Code) * 100m;
-                    rateCrossRates.Text = "1 USD = " + usdRate.ToString("N4", CultureInfo.CurrentCulture) +
-                        " RUB  ·  100 JPY = " + jpyRate.ToString("N4", CultureInfo.CurrentCulture) + " RUB";
-                }
+                    DisplayRate(from.Code, to.Code, unit) + " " + to.Code;
+                rateCrossRates.Text = "1 USD = " + DisplayRate("USD", "RUB", 1m) +
+                    " RUB  ·  100 JPY = " + DisplayRate("JPY", "RUB", 100m) + " RUB";
+                rateCrossRates.ToolTip = currencyMatrix.SourceFor("USD", "RUB");
             }
             RenderConversion(primaryConversion);
             RenderConversion(secondaryConversion);
@@ -666,16 +543,6 @@ namespace WBToolbox.Native.UI
                         break;
                     }
                 }
-            }
-        }
-
-        private void CloseCurrencyFeature()
-        {
-            PauseCurrencyFeature();
-            if (ReferenceEquals(this, toolbox) && rateFeed != null)
-            {
-                rateFeed.Dispose();
-                rateFeed = null;
             }
         }
     }

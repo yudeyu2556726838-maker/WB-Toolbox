@@ -9,7 +9,7 @@ using WBToolbox.Native.Core;
 
 namespace WBToolbox.Native.UI
 {
-    internal sealed partial class MainWindow
+    internal sealed class CalculatorPage : ToolPage
     {
         private readonly Calculator calculator = new Calculator();
         private readonly Dictionary<string, Button> calculatorButtons = new Dictionary<string, Button>();
@@ -17,7 +17,7 @@ namespace WBToolbox.Native.UI
         private TextBlock calculatorExpression;
         private Button calculatorCopy;
 
-        private FrameworkElement BuildCalculatorPanel()
+        protected override FrameworkElement Build()
         {
             CardSurface card = UiFactory.Card(UiFactory.ConverterBrush, 19, new Thickness(12, 10, 12, 10));
             card.Margin = new Thickness(0, 0, 0, 4);
@@ -126,7 +126,7 @@ namespace WBToolbox.Native.UI
             }
         }
 
-        private void HandleCalculatorKey(KeyEventArgs args)
+        internal override void OnKey(KeyEventArgs args)
         {
             ModifierKeys modifiers = Keyboard.Modifiers;
             if (modifiers == ModifierKeys.Control && args.Key == Key.C)

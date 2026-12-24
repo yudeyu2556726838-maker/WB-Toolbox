@@ -11,7 +11,7 @@ using WBToolbox.Native.Services;
 
 namespace WBToolbox.Native.UI
 {
-    internal sealed partial class MainWindow
+    internal sealed class TranslationPage : ToolPage
     {
         private sealed class LanguageOption
         {
@@ -53,7 +53,7 @@ namespace WBToolbox.Native.UI
         private CancellationTokenSource translationCancellation;
         private int translationRequestVersion;
 
-        private FrameworkElement BuildTranslationPanel()
+        protected override FrameworkElement Build()
         {
             CardSurface card = UiFactory.Card(UiFactory.TranslatorBrush, 19, new Thickness(14, 12, 14, 12));
             Grid layout = new Grid();
@@ -272,7 +272,7 @@ namespace WBToolbox.Native.UI
             yandexWeb = new YandexWebPanel(url, settings.DarkTheme, CloseYandexWeb);
             translationPage.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
             translationPage.Content = yandexWeb;
-            UpdateModeChrome("translation");
+            Report(Footer);
         }
 
         private void CloseYandexWeb()
@@ -283,7 +283,7 @@ namespace WBToolbox.Native.UI
             if (closed) return;
             translationPage.Content = translationEditor;
             translationPage.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
-            UpdateModeChrome("translation");
+            Report(Footer);
             translationSource.Focus();
         }
 
@@ -303,8 +303,8 @@ namespace WBToolbox.Native.UI
             var area = new FrameworkElementFactory(typeof(Grid));
             area.SetValue(Panel.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
             var line = new FrameworkElementFactory(typeof(Border));
-            line.SetValue(WidthProperty, 42.0);
-            line.SetValue(HeightProperty, 3.0);
+            line.SetValue(FrameworkElement.WidthProperty, 42.0);
+            line.SetValue(FrameworkElement.HeightProperty, 3.0);
             line.SetValue(Border.CornerRadiusProperty, new CornerRadius(1.5));
             line.SetResourceReference(Border.BackgroundProperty, UiFactory.InputBorderBrush);
             area.AppendChild(line);
@@ -427,7 +427,7 @@ namespace WBToolbox.Native.UI
             translationCopyButton.IsEnabled = false;
             SetTranslationStatus("正在翻译…", false);
 
-            DispatcherTimer slowFeedback = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
+            DispatcherTimer slowFeedback = new DispatcherTimer(DispatcherPriority.Background, Owner.Dispatcher);
             slowFeedback.Interval = TimeSpan.FromMilliseconds(1200);
             slowFeedback.Tick += delegate
             {
@@ -617,7 +617,17 @@ namespace WBToolbox.Native.UI
             }
         }
 
-        private void CloseTranslationFeature()
+        internal override string Footer
+        {
+            get { return yandexWeb == null ? DefaultFooter : "Yandex 网页版 · 在网页内输入和复制"; }
+        }
+
+        internal override void OnThemeChanged()
+        {
+            if (yandexWeb != null) yandexWeb.SetDark(settings.DarkTheme);
+        }
+
+        protected override void Cleanup()
         {
             CloseYandexWeb();
             translationRequestVersion++;

@@ -20,11 +20,9 @@ namespace WBToolbox.Native.UI
         private const double ShellRadius = 28;
 
         private readonly SettingsStore settingsStore;
-        private readonly Dictionary<string, FrameworkElement> modePanels = new Dictionary<string, FrameworkElement>();
         private readonly Dictionary<string, Button> modeButtons = new Dictionary<string, Button>();
 
         private AppSettings settings;
-        private ImageEditor imageEditor;
         private Grid contentHost;
         private TextBlock footerStatus;
         private TextBlock brandSubtitle;
@@ -41,6 +39,7 @@ namespace WBToolbox.Native.UI
         private Popup appearancePopup;
         private Grid scene;
         private Image backgroundImage;
+        private readonly VideoPlayback videoPlayback;
         private VideoBackgroundPresenter backgroundVideo;
         private Border backgroundTint;
         private UIElement backgroundAmbient;
@@ -80,13 +79,14 @@ namespace WBToolbox.Native.UI
             }
             this.settingsStore = settingsStore;
             toolbox = primary ?? this;
+            videoPlayback = IsDetached ? toolbox.videoPlayback : new VideoPlayback();
             activeMode = key;
             settings = IsDetached ? toolbox.settings : settingsStore.Load();
             if (!IsDetached) ApplyThemePalette();
 
             Title = IsDetached ? ModuleFor(key).Caption + " · WB Toolbox" : "WB Toolbox";
             Width = 400;
-            Height = Math.Min(PreferredHeight(key), Math.Max(420, SystemParameters.WorkArea.Height - 24));
+            Height = Math.Min(ModuleFor(key).Height, Math.Max(420, SystemParameters.WorkArea.Height - 24));
             MinWidth = 300;
             MinHeight = 420;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -152,7 +152,7 @@ namespace WBToolbox.Native.UI
             RenderOptions.SetBitmapScalingMode(backgroundImage, BitmapScalingMode.HighQuality);
             scene.Children.Add(backgroundImage);
 
-            backgroundVideo = new VideoBackgroundPresenter();
+            backgroundVideo = new VideoBackgroundPresenter(videoPlayback);
             backgroundVideo.PlaybackFailed += HandleBackgroundVideoFailed;
             backgroundVideo.PlaybackReady += HandleBackgroundVideoReady;
             scene.Children.Add(backgroundVideo);
@@ -540,7 +540,7 @@ namespace WBToolbox.Native.UI
             };
         }
 
-        private async void HandleLoaded(object sender, RoutedEventArgs args)
+        private void HandleLoaded(object sender, RoutedEventArgs args)
         {
             loaded = true;
             if (edgeDock == null) edgeDock = new EdgeDockController(this, delegate
@@ -553,12 +553,12 @@ namespace WBToolbox.Native.UI
                 if (paused)
                 {
                     Motion.PauseContinuousIn(shellFrame);
-                    PauseCurrencyFeature();
+                    PauseRates();
                 }
                 else if (!closed && !interactiveResize && !miniTransitioning)
                 {
                     Motion.ResumeContinuousIn(shellFrame);
-                    if (loaded && NeedsRates) ResumeCurrencyFeatureInBackground();
+                    UpdateRateSubscription();
                 }
                 UpdateBackgroundVideoPlayback();
             });
@@ -566,10 +566,7 @@ namespace WBToolbox.Native.UI
             UpdateBackgroundCacheScale(VisualTreeHelper.GetDpi(this));
             Motion.SpringIn(shellFrame, true);
             UpdateBackgroundVideoPlayback();
-            if (NeedsRates)
-            {
-                await ResumeCurrencyFeatureAsync();
-            }
+            UpdateRateSubscription();
         }
 
         private void ToggleModePopup(object sender, RoutedEventArgs args)
@@ -601,7 +598,7 @@ namespace WBToolbox.Native.UI
             ApplyThemePalette();
             foreach (MainWindow window in AllWindows())
             {
-                if (window.yandexWeb != null) window.yandexWeb.SetDark(settings.DarkTheme);
+                foreach (var page in window.pages.Values) page.OnThemeChanged();
                 window.UpdateBackgroundLayerVisibility();
                 window.UpdateBackgroundOpacity();
                 window.themeButton.Content = settings.DarkTheme ? "☀ 日间" : "☾ 夜间";
@@ -643,7 +640,7 @@ namespace WBToolbox.Native.UI
             if (edgeDock != null) edgeDock.Detach();
             modePopup.IsOpen = false;
             appearancePopup.IsOpen = false;
-            PauseCurrencyFeature();
+            PauseRates();
 
             mainMinimumWidthBeforeMini = MinWidth;
             mainMinimumHeightBeforeMini = MinHeight;
@@ -761,10 +758,7 @@ namespace WBToolbox.Native.UI
                 Motion.ResumeContinuousIn(shellFrame);
                 UpdateBackgroundVideoPlayback();
                 Activate();
-                if (NeedsRates)
-                {
-                    ResumeCurrencyFeatureInBackground();
-                }
+                UpdateRateSubscription();
             };
 
             if (PrepareTransitionSnapshotForReveal(miniBounds) &&
@@ -804,7 +798,7 @@ namespace WBToolbox.Native.UI
                 hiddenByClose = false;
                 Show();
                 Motion.ResumeContinuousIn(shellFrame);
-                if (NeedsRates) ResumeCurrencyFeatureInBackground();
+                UpdateRateSubscription();
             }
             if (WindowState == WindowState.Minimized)
             {
@@ -861,10 +855,7 @@ namespace WBToolbox.Native.UI
             }
             Motion.ResumeContinuousIn(shellFrame);
             Activate();
-            if (NeedsRates)
-            {
-                ResumeCurrencyFeatureInBackground();
-            }
+            UpdateRateSubscription();
         }
 
         private void ApplyMainBounds(Rect bounds)
@@ -944,10 +935,14 @@ namespace WBToolbox.Native.UI
             {
                 if (settings.ModuleMiniPositions == null)
                     settings.ModuleMiniPositions = new Dictionary<string, MiniPosition>();
+                MiniPosition saved;
+                if (settings.ModuleMiniPositions.TryGetValue(activeMode, out saved) && saved != null &&
+                    saved.Left == position.X && saved.Top == position.Y) return;
                 settings.ModuleMiniPositions[activeMode] = new MiniPosition { Left = position.X, Top = position.Y };
             }
             else
             {
+                if (settings.HasMiniPosition && settings.MiniLeft == position.X && settings.MiniTop == position.Y) return;
                 settings.HasMiniPosition = true;
                 settings.MiniLeft = position.X;
                 settings.MiniTop = position.Y;
@@ -961,7 +956,7 @@ namespace WBToolbox.Native.UI
             if (WindowState == WindowState.Minimized)
             {
                 Motion.PauseContinuousIn(shellFrame);
-                PauseCurrencyFeature();
+                PauseRates();
                 UpdateBackgroundVideoPlayback();
                 return;
             }
@@ -973,7 +968,7 @@ namespace WBToolbox.Native.UI
                     return;
                 }
                 Motion.ResumeContinuousIn(shellFrame);
-                if (NeedsRates) ResumeCurrencyFeatureInBackground();
+                UpdateRateSubscription();
                 UpdateBackgroundVideoPlayback();
             }
         }
@@ -982,29 +977,34 @@ namespace WBToolbox.Native.UI
         {
             modePopup.IsOpen = false;
             appearancePopup.IsOpen = false;
-            if (pricingCategoryPopup != null) pricingCategoryPopup.IsOpen = false;
-            if (pricingCategorySearchTimer != null) pricingCategorySearchTimer.Stop();
+            foreach (var page in pages.Values) page.DismissPopups();
             // Keep the single-instance activation target until the last tool is closed.
             if (!IsDetached && moduleWindows.Count > 0 && !Application.Current.Dispatcher.HasShutdownStarted)
             {
                 args.Cancel = true;
                 hiddenByClose = true;
                 if (edgeDock != null) edgeDock.Detach();
-                PauseCurrencyFeature();
+                PauseRates();
                 Motion.PauseContinuousIn(shellFrame);
                 Hide();
                 return;
             }
-            if (imageEditor != null && !Dispatcher.HasShutdownStarted && !imageEditor.TryClose())
+            if (!Dispatcher.HasShutdownStarted)
             {
-                args.Cancel = true;
-                return;
+                foreach (var page in pages.Values)
+                {
+                    if (page.CanClose()) continue;
+                    args.Cancel = true;
+                    if (hiddenByClose) Dispatcher.BeginInvoke(new Action(RestoreFromExternalActivation));
+                    return;
+                }
             }
             closed = true;
             skyBubbles.SetRunning(false);
             if (edgeDock != null) edgeDock.Dispose();
-            CloseCurrencyFeature();
-            CloseTranslationFeature();
+            PauseRates();
+            if (rateFeed != null) rateFeed.Dispose();
+            foreach (var page in pages.Values) page.Dispose();
             if (backgroundVideo != null)
             {
                 StopBackgroundVideoRecovery();
@@ -1046,9 +1046,9 @@ namespace WBToolbox.Native.UI
 
         private void HandleShortcutKeys(object sender, KeyEventArgs args)
         {
-            if (activeMode == "calculator" && !modePopup.IsOpen && !appearancePopup.IsOpen)
+            if (activePage != null && !modePopup.IsOpen && !appearancePopup.IsOpen)
             {
-                HandleCalculatorKey(args);
+                activePage.OnKey(args);
                 if (args.Handled) return;
             }
             if (args.Key == Key.Escape)
@@ -1062,147 +1062,17 @@ namespace WBToolbox.Native.UI
                 return;
             }
 
-            if (args.Key == Key.D1 || args.Key == Key.NumPad1)
+            int index = args.Key >= Key.NumPad1 && args.Key <= Key.NumPad9
+                ? args.Key - Key.NumPad1 : args.Key - Key.D1;
+            if (index >= 0 && index < Modules.Length)
             {
-                ShowMode("currency");
-                args.Handled = true;
-            }
-            else if (args.Key == Key.D2 || args.Key == Key.NumPad2)
-            {
-                ShowMode("translation");
-                args.Handled = true;
-            }
-            else if (args.Key == Key.D3 || args.Key == Key.NumPad3)
-            {
-                ShowMode("pricing");
-                args.Handled = true;
-            }
-            else if (args.Key == Key.D4 || args.Key == Key.NumPad4)
-            {
-                ShowMode("calculator");
-                args.Handled = true;
-            }
-            else if (args.Key == Key.D5 || args.Key == Key.NumPad5)
-            {
-                ShowMode("images");
+                ShowMode(Modules[index].Key);
                 args.Handled = true;
             }
             else if (args.Key == Key.M)
             {
                 EnterMiniMode();
                 args.Handled = true;
-            }
-        }
-
-        private FrameworkElement CreateModePanel(string key)
-        {
-            if (key == "currency")
-            {
-                return BuildCurrencyPanel();
-            }
-            if (key == "translation")
-            {
-                return BuildTranslationPanel();
-            }
-            if (key == "pricing")
-            {
-                return BuildPricingPanel();
-            }
-            if (key == "calculator") return BuildCalculatorPanel();
-            if (key == "images")
-            {
-                imageEditor = new ImageEditor(this);
-                CardSurface card = UiFactory.Card(UiFactory.TranslatorBrush, 19, new Thickness(13, 11, 13, 12));
-                card.Child = imageEditor;
-                return WrapScroll(card);
-            }
-            throw new ArgumentOutOfRangeException("key", key, "未知功能页");
-        }
-
-        private void ShowMode(string key)
-        {
-            if (IsDetached && key != activeMode)
-            {
-                toolbox.OpenModuleWindow(key);
-                return;
-            }
-            string previousMode = activeMode;
-            FrameworkElement requestedPanel;
-            if (!modePanels.TryGetValue(key, out requestedPanel))
-            {
-                requestedPanel = CreateModePanel(key);
-                requestedPanel.Visibility = Visibility.Collapsed;
-                modePanels[key] = requestedPanel;
-                contentHost.Children.Add(requestedPanel);
-            }
-
-            activeMode = key;
-            QueueResponsiveLayout();
-            if (loaded && !string.Equals(previousMode, key, StringComparison.Ordinal))
-            {
-                AdjustWindowHeightForMode(key);
-            }
-            foreach (KeyValuePair<string, FrameworkElement> panel in modePanels)
-            {
-                bool selected = panel.Key == key;
-                panel.Value.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
-                if (selected)
-                {
-                    Motion.ResumeContinuousIn(panel.Value);
-                }
-                else
-                {
-                    Motion.PauseContinuousIn(panel.Value);
-                }
-            }
-            RefreshModeButtonStyles();
-            UpdateModeChrome(key);
-            if (loaded)
-            {
-                Motion.SpringIn(requestedPanel, false);
-            }
-
-            if (NeedsRates && loaded && IsVisible)
-            {
-                ResumeCurrencyFeatureInBackground();
-            }
-            else
-            {
-                PauseCurrencyFeature();
-            }
-        }
-
-        private void UpdateModeChrome(string key)
-        {
-            if (key == "currency")
-            {
-                if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Exchange);
-                brandSubtitle.Text = "CNY / RUB / USD / JPY";
-                footerStatus.Text = "仅供参考 · MOEX 行情 · CBR 备用";
-            }
-            else if (key == "translation")
-            {
-                if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Languages);
-                brandSubtitle.Text = "ZH / RU / EN / JP";
-                footerStatus.Text = yandexWeb == null ? "中俄英日互译 · Ctrl + Enter 翻译" : "Yandex 网页版 · 在网页内输入和复制";
-            }
-            else if (key == "pricing")
-            {
-                if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.PriceTag);
-                brandSubtitle.Text = "WILDBERRIES / DPX";
-                footerStatus.Text = "DPX 东莞自发货定价参考";
-            }
-            else if (key == "images")
-            {
-                if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Picture);
-                brandSubtitle.Text = "IMAGE EDITOR";
-                footerStatus.Text = "本地处理 · 批量应用相同设置 · 保留原图";
-            }
-            else
-            {
-                if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Calculator);
-                brandSubtitle.Text = "CALCULATOR";
-                footerStatus.Text = "Enter 计算 · Esc 清空 · Ctrl+C 复制结果";
             }
         }
 
@@ -1217,31 +1087,6 @@ namespace WBToolbox.Native.UI
                     Control.BorderBrushProperty,
                     item.Key == activeMode ? UiFactory.BorderBrush : UiFactory.InputBorderBrush);
             }
-        }
-
-        // Star rows share the space left after labels and controls have been measured.
-        private static RowDefinition AddRow(Grid grid, UIElement child, double weight = 0, double minimum = 0)
-        {
-            RowDefinition row = new RowDefinition
-            {
-                Height = weight > 0 ? new GridLength(weight, GridUnitType.Star) : GridLength.Auto,
-                MinHeight = minimum
-            };
-            Grid.SetRow(child, grid.RowDefinitions.Count);
-            grid.RowDefinitions.Add(row);
-            grid.Children.Add(child);
-            return row;
-        }
-
-        private static ScrollViewer WrapScroll(UIElement content)
-        {
-            ScrollViewer scroll = new ScrollViewer();
-            scroll.FocusVisualStyle = null;
-            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
-            scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            scroll.PanningMode = PanningMode.VerticalOnly;
-            scroll.Content = content;
-            return scroll;
         }
 
         private void SaveSettingsQuietly()

@@ -40,7 +40,12 @@ namespace WBToolbox.Native.UI
         private readonly Grid fileBar;
         private readonly Grid actions;
         private CancellationTokenSource export;
-        private bool syncing, previewBusy, closed, closeAfterExport;
+        private readonly ImageProcessor.PreviewCache previewCache = new ImageProcessor.PreviewCache();
+        private CancellationTokenSource preview;
+        private string previewPath;
+        private bool syncing, closed, closeAfterExport;
+        internal bool IsExporting { get { return export != null; } }
+        internal Func<bool> ConfirmCancelExport { get; set; }
         private int previewVersion;
 
         internal readonly Image PreviewImage = new Image { Stretch = Stretch.Uniform };
@@ -255,10 +260,10 @@ namespace WBToolbox.Native.UI
         private void Refresh()
         {
             if (syncing || closed || export != null) return;
-            previewVersion++;
-            previewTimer.Stop();
-            PreviewImage.Source = null;
+            StopPreview();
             bool any = selection.SelectedIndex >= 0;
+            if (!any || previewPath != paths[selection.SelectedIndex]) PreviewImage.Source = null;
+            if (!any && preview == null) previewCache.Clear();
             selection.ToolTip = any ? paths[selection.SelectedIndex] : null;
             fit.IsEnabled = PixelWidth.Text.Trim() != "" && PixelHeight.Text.Trim() != "";
             quality.IsEnabled = format.SelectedIndex == (int)ImageOutput.Jpeg ||
@@ -281,6 +286,7 @@ namespace WBToolbox.Native.UI
             }
             catch (ArgumentException error)
             {
+                PreviewImage.Source = null;
                 dimensions.Text = "请检查导出设置";
                 Report(error.Message, true);
                 save.IsEnabled = zip.IsEnabled = false;
@@ -290,39 +296,69 @@ namespace WBToolbox.Native.UI
         private async void RenderPreview()
         {
             // Coalesce edits and decode at most one input at a time per editor.
-            if (previewBusy) return;
+            if (preview != null) return;
             previewTimer.Stop();
             if (closed || selection.SelectedIndex < 0 || export != null) return;
             int version = previewVersion;
             string path = paths[selection.SelectedIndex];
-            previewBusy = true;
+            preview = new CancellationTokenSource();
+            var token = preview.Token;
             try
             {
                 ImageOptions settings = ReadOptions();
-                PixelSize source = new PixelSize(), target = new PixelSize();
-                byte[] data = await Task.Run(() => ImageProcessor.Preview(path, settings, 960, out source, out target));
-                if (version != previewVersion || closed) return;
-                using (var stream = new MemoryStream(data))
+                PixelSize target = new PixelSize();
+                BitmapSource image = await Task.Run(() =>
                 {
-                    var image = new BitmapImage();
-                    image.BeginInit();
-                    image.CacheOption = BitmapCacheOption.OnLoad;
-                    image.StreamSource = stream;
-                    image.EndInit();
-                    image.Freeze();
-                    PreviewImage.Source = image;
-                }
+                    using (var bitmap = previewCache.Render(path, settings, 960, token, out target))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return CopyPixels(bitmap);
+                    }
+                }, token);
+                if (version != previewVersion || closed) return;
+                PixelSize source = previewCache.Source;
+                previewPath = path;
+                PreviewImage.Source = image;
                 dimensions.Text = string.Format("{0} × {1}  →  {2} × {3} px", source.Width, source.Height,
                     target.Width, target.Height);
             }
             catch (Exception error)
             {
                 if (version != previewVersion || closed) return;
+                PreviewImage.Source = null;
                 dimensions.Text = "当前图片无法预览";
                 Report(error.Message, true);
                 if (paths.Count == 1) save.IsEnabled = zip.IsEnabled = false;
             }
-            finally { previewBusy = false; }
+            finally
+            {
+                preview.Dispose();
+                preview = null;
+                if (closed || paths.Count == 0) previewCache.Clear();
+            }
+        }
+
+        private void StopPreview()
+        {
+            previewTimer.Stop();
+            previewVersion++;
+            if (preview != null) preview.Cancel();
+        }
+
+        // Copy the pixels once on the worker, without encoding and decoding a PNG.
+        private static BitmapSource CopyPixels(System.Drawing.Bitmap bitmap)
+        {
+            var rect = new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
+            var data = bitmap.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                var source = BitmapSource.Create(rect.Width, rect.Height, 96, 96, PixelFormats.Bgra32,
+                    null, data.Scan0, data.Stride * rect.Height, data.Stride);
+                source.Freeze();
+                return source;
+            }
+            finally { bitmap.UnlockBits(data); }
         }
 
         private sealed class DialogOwner : Forms.IWin32Window
@@ -379,8 +415,8 @@ namespace WBToolbox.Native.UI
             string[] files = paths.ToArray();
             var current = new CancellationTokenSource();
             export = current;
-            previewTimer.Stop();
-            previewVersion++;
+            if (preview != null || previewTimer.IsEnabled) PreviewImage.Source = null;
+            StopPreview();
             options.IsEnabled = fileBar.IsEnabled = clear.IsEnabled = add.IsEnabled = false;
             actions.Visibility = Visibility.Collapsed;
             cancel.Visibility = Visibility.Visible;
@@ -414,8 +450,8 @@ namespace WBToolbox.Native.UI
                 options.IsEnabled = fileBar.IsEnabled = clear.IsEnabled = add.IsEnabled = true;
                 cancel.Visibility = Visibility.Collapsed;
                 actions.Visibility = Visibility.Visible;
-                if (closeAfterExport) owner.Close();
-                else if (PreviewImage.Source == null) previewTimer.Start();
+                if (!closed && closeAfterExport) owner.Close();
+                else if (!closed && PreviewImage.Source == null) previewTimer.Start();
             }
         }
 
@@ -432,18 +468,26 @@ namespace WBToolbox.Native.UI
             if (export != null)
             {
                 if (closeAfterExport) return false;
-                if (MessageBox.Show(owner, "图片仍在导出，取消导出并关闭窗口？",
-                    "图片编辑", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                bool cancel = ConfirmCancelExport != null ? ConfirmCancelExport() :
+                    MessageBox.Show(owner, "图片仍在导出，取消导出并关闭窗口？",
+                        "图片编辑", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+                if (!cancel) return false;
+                if (export != null)
                 {
-                    if (export == null) return true;
                     closeAfterExport = true;
                     CancelExport();
+                    return false;
                 }
-                return false;
             }
-            closed = true;
-            previewTimer.Stop();
             return true;
+        }
+
+        internal void Shutdown()
+        {
+            closed = true;
+            StopPreview();
+            if (preview == null) previewCache.Dispose();
+            if (export != null) export.Cancel();
         }
 
         private static ComboBox Choice(string name, params string[] values)

@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$version = '4.0.0-alpha.54'
+$version = '4.0.0-alpha.55'
 $executableName = "WB-Toolbox-v$version.exe"
 $releaseRoot = Join-Path (Split-Path -Parent $root) 'release'
 $releaseDirectory = Join-Path $releaseRoot "WB-Toolbox-v$version"
@@ -18,6 +18,11 @@ if ($LASTEXITCODE -ne 0) {
 & (Join-Path $root 'Test-Images.ps1')
 if ($LASTEXITCODE -ne 0) {
     throw "图片处理与导出测试失败，退出码：$LASTEXITCODE"
+}
+
+& (Join-Path $root 'Test-Rates.ps1')
+if ($LASTEXITCODE -ne 0) {
+    throw "汇率来源和超时测试失败，退出码：$LASTEXITCODE"
 }
 
 & (Join-Path $root 'Test-Translation.ps1')
