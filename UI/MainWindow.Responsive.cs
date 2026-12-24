@@ -17,6 +17,7 @@ namespace WBToolbox.Native.UI
             if (key == "pricing") return PreferredPricingWindowHeight;
             if (key == "translation") return PreferredTranslationWindowHeight;
             if (key == "calculator") return 540;
+            if (key == "images") return 674;
             return PreferredCurrencyWindowHeight;
         }
         private const int WindowEnterSizeMove = 0x0231;

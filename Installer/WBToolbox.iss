@@ -1,9 +1,9 @@
 #define MyAppName "WB Toolbox"
-#define MyAppVersion "4.0.0 Alpha 53"
-#define MyAppExeName "WB-Toolbox-v4.0.0-alpha.53.exe"
+#define MyAppVersion "4.0.0 Alpha 54"
+#define MyAppExeName "WB-Toolbox-v4.0.0-alpha.54.exe"
 
 #ifndef MyAppSource
-  #define MyAppSource AddBackslash(SourcePath) + "..\..\release\WB-Toolbox-v4.0.0-alpha.53"
+  #define MyAppSource AddBackslash(SourcePath) + "..\..\release\WB-Toolbox-v4.0.0-alpha.54"
 #endif
 
 #ifndef MyOutputDir
@@ -20,7 +20,7 @@ DefaultDirName={localappdata}\Programs\WB Toolbox
 DefaultGroupName=WB Toolbox
 DisableProgramGroupPage=yes
 OutputDir={#MyOutputDir}
-OutputBaseFilename=WB-Toolbox-v4.0.0-alpha.53-Setup
+OutputBaseFilename=WB-Toolbox-v4.0.0-alpha.54-Setup
 SetupIconFile=..\Assets\WBToolbox.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
@@ -30,7 +30,7 @@ PrivilegesRequired=lowest
 AppMutex=Local\WBToolbox.Native.4.SingleInstance
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=4.0.0.53
+VersionInfoVersion=4.0.0.54
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription=WB Toolbox 安装程序
 

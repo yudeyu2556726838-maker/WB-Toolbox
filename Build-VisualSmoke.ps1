@@ -47,6 +47,8 @@ $sources = @(
     Join-Path $root 'Services\SettingsStore.cs'
     Join-Path $root 'Services\TranslationService.cs'
     Join-Path $root 'Services\VideoBackgroundOptimizer.cs'
+    Join-Path $root 'Services\ImageProcessor.cs'
+    Join-Path $root 'Services\ImageExporter.cs'
     Join-Path $root 'UI\NativeWindowEffects.cs'
     Join-Path $root 'UI\EdgeDockController.cs'
     Join-Path $root 'UI\WindowRegionClip.cs'
@@ -65,6 +67,7 @@ $sources = @(
     Join-Path $root 'UI\YandexWebPanel.cs'
     Join-Path $root 'UI\MainWindow.Modules.cs'
     Join-Path $root 'UI\MainWindow.Calculator.cs'
+    Join-Path $root 'UI\ImageEditor.cs'
     Join-Path $root 'UI\MainWindow.Pricing.cs'
 )
 
@@ -81,6 +84,8 @@ $arguments = @(
     "/resource:$(Join-Path $root 'Assets\category-commissions.tsv'),WBToolbox.Native.Assets.category-commissions.tsv"
     '/reference:System.dll'
     '/reference:System.Core.dll'
+    '/reference:System.Windows.Forms.dll'
+    '/reference:System.IO.Compression.dll'
     "/reference:$(Join-Path $outputDirectory 'Microsoft.Web.WebView2.Core.dll')"
     "/reference:$(Join-Path $outputDirectory 'Microsoft.Web.WebView2.Wpf.dll')"
     '/reference:System.Drawing.dll'

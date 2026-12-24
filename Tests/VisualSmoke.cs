@@ -226,6 +226,7 @@ namespace WBToolbox.Native.Tests
             CapturePopup(window, "modePopup", Path.Combine(outputDirectory, "06-mode-menu-dark.png"));
             CapturePopup(window, "appearancePopup", Path.Combine(outputDirectory, "07-appearance-dark.png"));
             AssertCalculator(window, outputDirectory);
+            AssertImageEditor(window, outputDirectory);
             ShowMode(window, "pricing");
             Wait(window.Dispatcher, 650);
 
@@ -575,6 +576,76 @@ namespace WBToolbox.Native.Tests
             Capture(window, Path.Combine(outputDirectory, "03b-calculator-dark.png"));
         }
 
+        private static void AssertImageEditor(MainWindow window, string outputDirectory)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            GetPrivateField<Dictionary<string, Button>>(window, "modeButtons", flags)["images"]
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(window.Dispatcher, 650);
+            var editor = GetPrivateField<ImageEditor>(window, "imageEditor", flags);
+            if (editor.FileCount != 0 || !editor.IsVisible)
+                throw new InvalidOperationException("图片编辑未在当前窗口正确初始化");
+            AssertHeaderCenters(window);
+            AssertActiveModeFitsViewport(window, "图片编辑空白页");
+            Capture(window, Path.Combine(outputDirectory, "03c-images-empty.png"));
+
+            string first = Path.Combine(outputDirectory, "03b-calculator-dark.png");
+            string second = Path.Combine(outputDirectory, "03-pricing-dark.png");
+            editor.AddFiles(new[] { first, first, second });
+            if (editor.FileCount != 2)
+                throw new InvalidOperationException("批量添加图片未正确去重");
+            editor.Aspect.SelectedIndex = 1;
+            if (editor.PixelWidth.Text != "900" || editor.PixelHeight.Text != "1200")
+                throw new InvalidOperationException("3:4 预设没有填入 900 × 1200");
+            editor.PixelWidth.Text = "600";
+            if (editor.PixelHeight.Text != "800")
+                throw new InvalidOperationException("图片宽高未按 3:4 比例联动");
+            WaitUntil(window.Dispatcher, delegate
+            {
+                var preview = editor.PreviewImage.Source as BitmapSource;
+                return editor.PreviewImage.IsVisible && preview != null &&
+                    Math.Abs(4 * preview.PixelWidth - 3 * preview.PixelHeight) <= 4;
+            }, 4000, "图片编辑没有生成 3:4 预览");
+            AssertActiveModeFitsViewport(window, "图片编辑预览页");
+            Capture(window, Path.Combine(outputDirectory, "03d-images.png"));
+
+            double width = window.Width;
+            window.Width = window.MinWidth;
+            Wait(window.Dispatcher, 200);
+            AssertHeaderCenters(window);
+            Capture(window, Path.Combine(outputDirectory, "03e-images-narrow.png"));
+            window.Width = width;
+
+            string archivePath = Path.Combine(outputDirectory, "images-output.zip");
+            Task exporting = editor.ExportAsync(true, archivePath);
+            WaitUntil(window.Dispatcher, () => exporting.IsCompleted, 8000, "图片编辑页未完成批量导出");
+            exporting.GetAwaiter().GetResult();
+            using (var archive = new System.IO.Compression.ZipArchive(File.OpenRead(archivePath)))
+            {
+                if (archive.Entries.Count != 2) throw new InvalidOperationException("图片压缩包缺少文件");
+                foreach (var entry in archive.Entries)
+                using (var input = entry.Open())
+                using (var bytes = new MemoryStream())
+                {
+                    input.CopyTo(bytes);
+                    bytes.Position = 0;
+                    using (var image = new DrawingBitmap(bytes))
+                        if (image.Width != 600 || image.Height != 800)
+                            throw new InvalidOperationException("预览宽高与导出的实际尺寸不一致");
+                }
+            }
+            editor.Aspect.SelectedIndex = 0;
+            editor.PixelHeight.Text = "180";
+            var folder = Directory.CreateDirectory(Path.Combine(outputDirectory, "images-folder"));
+            exporting = editor.ExportAsync(false, folder.FullName);
+            WaitUntil(window.Dispatcher, () => exporting.IsCompleted, 8000, "图片编辑页未完成文件夹导出");
+            exporting.GetAwaiter().GetResult();
+            if (folder.GetFiles("*.png").Length != 2) throw new InvalidOperationException("图片文件夹导出不完整");
+            foreach (var file in folder.GetFiles("*.png"))
+            using (var image = new DrawingBitmap(file.FullName))
+                if (image.Height != 180) throw new InvalidOperationException("按高度等比导出失败");
+        }
+
         private static MiniWindow MinimizeToIcon(MainWindow owner, List<MiniWindow> icons, string glyph, string outputDirectory)
         {
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -625,11 +696,15 @@ namespace WBToolbox.Native.Tests
             var modules = GetPrivateField<Dictionary<string, MainWindow>>(window, "moduleWindows", flags);
             ShowMode(window, "calculator");
             var original = GetPrivateField<TextBlock>(window, "calculatorDisplay", flags);
-            foreach (string key in new[] { "currency", "translation", "pricing", "calculator" })
+            string[] keysToOpen = { "currency", "translation", "pricing", "calculator", "images" };
+            foreach (string key in keysToOpen)
                 buttons[key].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Wait(window.Dispatcher, 650);
-            if (modules.Count != 4 || !original.IsVisible || original.Text != "230")
-                throw new InvalidOperationException("打开四个独立窗口后主窗口页面或计算结果丢失");
+            if (modules.Count != keysToOpen.Length || !original.IsVisible || original.Text != "230")
+                throw new InvalidOperationException("打开五个独立窗口后主窗口页面或计算结果丢失");
+            if (GetPrivateField<ImageEditor>(modules["images"], "imageEditor", flags).FileCount != 0 ||
+                GetPrivateField<ImageEditor>(window, "imageEditor", flags).FileCount != 2)
+                throw new InvalidOperationException("主窗口和独立图片编辑窗口没有分别保留图片列表");
             foreach (var entry in modules)
             {
                 MainWindow child = entry.Value;
@@ -667,12 +742,13 @@ namespace WBToolbox.Native.Tests
             var translateIcon = MinimizeToIcon(translation, icons, "译", outputDirectory);
             var priceIcon = MinimizeToIcon(modules["pricing"], icons, "价", outputDirectory);
             var currencyIcon = MinimizeToIcon(modules["currency"], icons, "汇", outputDirectory);
+            var imageIcon = MinimizeToIcon(modules["images"], icons, "图", outputDirectory);
             if (!window.IsVisible || !original.IsVisible)
                 throw new InvalidOperationException("独立窗口缩小后主窗口也被隐藏");
             var mainIcon = MinimizeToIcon(window, icons, null, outputDirectory);
             var store = GetPrivateField<SettingsStore>(window, "settingsStore", flags);
             AppSettings saved = store.Load();
-            if (saved.ModuleMiniPositions == null || saved.ModuleMiniPositions.Count != 4 ||
+            if (saved.ModuleMiniPositions == null || saved.ModuleMiniPositions.Count != keysToOpen.Length ||
                 !saved.HasMiniPosition || Math.Abs(saved.MiniLeft - mainIcon.Left) > 1 ||
                 Math.Abs(saved.MiniTop - mainIcon.Top) > 1)
                 throw new InvalidOperationException("主窗口和独立窗口没有分别保存图标位置");
@@ -696,15 +772,15 @@ namespace WBToolbox.Native.Tests
                 throw new InvalidOperationException("恢复翻译图标后原文丢失");
             window.Close();
             Wait(window.Dispatcher, 120);
-            if (window.IsVisible || modules.Count != 4 || !source.IsVisible || !result.IsVisible ||
-                !priceIcon.IsVisible || !currencyIcon.IsVisible)
+            if (window.IsVisible || modules.Count != keysToOpen.Length || !source.IsVisible || !result.IsVisible ||
+                !priceIcon.IsVisible || !currencyIcon.IsVisible || !imageIcon.IsVisible)
                 throw new InvalidOperationException("关闭主窗口影响了独立模块");
             AssertSkyBubbles(calculator, true);
             GetPrivateField<Button>(calculator, "plainBackgroundButton", flags).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Wait(window.Dispatcher, 160);
             AssertSkyBubbles(modules["translation"], false);
             calculator.Close();
-            if (modules.Count != 3 || modules.ContainsKey("calculator") || !source.IsVisible)
+            if (modules.Count != keysToOpen.Length - 1 || modules.ContainsKey("calculator") || !source.IsVisible)
                 throw new InvalidOperationException("关闭计算器影响了其他独立模块");
             GetPrivateField<Button>(modules["translation"], "modeToggleButton", flags)
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -712,7 +788,7 @@ namespace WBToolbox.Native.Tests
             if (!original.IsVisible || original.Text != "230" || !source.IsVisible || source.Text != "独立窗口草稿")
                 throw new InvalidOperationException("从独立窗口返回工具箱后输入丢失");
             foreach (MainWindow child in new List<MainWindow>(modules.Values)) child.Close();
-            if (modules.Count != 0 || !window.IsVisible || priceIcon.IsVisible || currencyIcon.IsVisible)
+            if (modules.Count != 0 || !window.IsVisible || priceIcon.IsVisible || currencyIcon.IsVisible || imageIcon.IsVisible)
                 throw new InvalidOperationException("独立模块关闭后没有正确清理");
             ShowMode(window, "currency");
             Wait(window.Dispatcher, 650);

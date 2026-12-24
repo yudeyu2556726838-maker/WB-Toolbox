@@ -24,6 +24,7 @@ namespace WBToolbox.Native.UI
         private readonly Dictionary<string, Button> modeButtons = new Dictionary<string, Button>();
 
         private AppSettings settings;
+        private ImageEditor imageEditor;
         private Grid contentHost;
         private TextBlock footerStatus;
         private TextBlock brandSubtitle;
@@ -907,7 +908,7 @@ namespace WBToolbox.Native.UI
             const double size = MiniWindow.WindowSize;
             desired.X = Math.Max(area.Left, Math.Min(desired.X, area.Right - size));
             desired.Y = Math.Max(area.Top, Math.Min(desired.Y, area.Bottom - size));
-            // With at most four neighbours, try their edges and keep the nearest free slot.
+            // Try the edges of neighbouring icons and keep the nearest free slot.
             var occupied = new List<Point>();
             var xs = new List<double> { desired.X };
             var ys = new List<double> { desired.Y };
@@ -994,6 +995,11 @@ namespace WBToolbox.Native.UI
                 Hide();
                 return;
             }
+            if (imageEditor != null && !Dispatcher.HasShutdownStarted && !imageEditor.TryClose())
+            {
+                args.Cancel = true;
+                return;
+            }
             closed = true;
             skyBubbles.SetRunning(false);
             if (edgeDock != null) edgeDock.Dispose();
@@ -1076,6 +1082,11 @@ namespace WBToolbox.Native.UI
                 ShowMode("calculator");
                 args.Handled = true;
             }
+            else if (args.Key == Key.D5 || args.Key == Key.NumPad5)
+            {
+                ShowMode("images");
+                args.Handled = true;
+            }
             else if (args.Key == Key.M)
             {
                 EnterMiniMode();
@@ -1098,6 +1109,13 @@ namespace WBToolbox.Native.UI
                 return BuildPricingPanel();
             }
             if (key == "calculator") return BuildCalculatorPanel();
+            if (key == "images")
+            {
+                imageEditor = new ImageEditor(this);
+                CardSurface card = UiFactory.Card(UiFactory.TranslatorBrush, 19, new Thickness(13, 11, 13, 12));
+                card.Child = imageEditor;
+                return WrapScroll(card);
+            }
             throw new ArgumentOutOfRangeException("key", key, "未知功能页");
         }
 
@@ -1173,6 +1191,12 @@ namespace WBToolbox.Native.UI
                 if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.PriceTag);
                 brandSubtitle.Text = "WILDBERRIES / DPX";
                 footerStatus.Text = "DPX 东莞自发货定价参考";
+            }
+            else if (key == "images")
+            {
+                if (!IsDetached) modeToggleButton.Content = UiFactory.VectorIcon(AppIcon.Picture);
+                brandSubtitle.Text = "IMAGE EDITOR";
+                footerStatus.Text = "本地处理 · 批量应用相同设置 · 保留原图";
             }
             else
             {

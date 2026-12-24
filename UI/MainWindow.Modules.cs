@@ -39,7 +39,8 @@ namespace WBToolbox.Native.UI
             new ModuleInfo("currency", "汇率换算", "汇", Color.FromRgb(42, 105, 185)),
             new ModuleInfo("translation", "四语翻译", "译", Color.FromRgb(123, 85, 192)),
             new ModuleInfo("pricing", "WB 定价", "价", Color.FromRgb(15, 132, 126)),
-            new ModuleInfo("calculator", "计算器", "算", Color.FromRgb(78, 102, 134))
+            new ModuleInfo("calculator", "计算器", "算", Color.FromRgb(78, 102, 134)),
+            new ModuleInfo("images", "图片编辑", "图", Color.FromRgb(172, 76, 109))
         };
 
         private static ModuleInfo ModuleFor(string key)
