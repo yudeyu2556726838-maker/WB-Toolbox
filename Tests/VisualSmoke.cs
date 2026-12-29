@@ -148,9 +148,14 @@ namespace WBToolbox.Native.Tests
             AssertPlainBackgroundBase(application.Resources, true);
             string settingsDirectory = Path.Combine(outputDirectory, "settings");
             Directory.CreateDirectory(settingsDirectory);
-            File.WriteAllText(
-                Path.Combine(settingsDirectory, "settings.json"),
-                "{\"AdjustmentRate\":0.05,\"PricingProfitRate\":0.25,\"DarkTheme\":true,\"WindowPinned\":false}");
+            string pricingSettings = Path.Combine(settingsDirectory, "settings.json");
+            File.WriteAllText(pricingSettings,
+                "{\"SettingsVersion\":7,\"PricingCommissionRate\":0.21,\"PricingProfitRate\":0.27}");
+            AppSettings custom = new SettingsStore(settingsDirectory).Load();
+            if (custom.PricingCommissionRate != 0.21m || custom.PricingProfitRate != 0.27m)
+                throw new InvalidOperationException("升级后没有保留手动费率");
+            File.WriteAllText(pricingSettings,
+                "{\"SettingsVersion\":7,\"PricingCommissionRate\":0.22,\"PricingProfitRate\":0.25,\"DarkTheme\":true}");
             MainWindow window = new MainWindow(new SettingsStore(settingsDirectory));
             window.Left = 80;
             window.Top = 80;
@@ -679,6 +684,45 @@ namespace WBToolbox.Native.Tests
             return icon;
         }
 
+        private static Button FindRestoreButton(DependencyObject parent)
+        {
+            if (parent is Button) return (Button)parent;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var found = FindRestoreButton(VisualTreeHelper.GetChild(parent, i));
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static void CaptureIconRow(MiniWindow[] icons, string path)
+        {
+            const int step = (int)MiniWindow.WindowSize;
+            var row = new DrawingVisual();
+            using (var dc = row.RenderOpen())
+            {
+                for (int i = 0; i < icons.Length; i++)
+                {
+                    var tile = new RenderTargetBitmap(step, step, 96, 96, PixelFormats.Pbgra32);
+                    tile.Render(icons[i]);
+                    var pixels = new byte[step * step * 4];
+                    tile.CopyPixels(pixels, step * 4, 0);
+                    // A solid center and transparent corners, with no opaque frame outside the tile.
+                    int mid = step / 2;
+                    int edge = (step - (int)MiniIcon.Size) / 2;
+                    if (pixels[3] > 8 || pixels[(mid * step + mid) * 4 + 3] < 245 ||
+                        pixels[(mid * step + edge - 2) * 4 + 3] > 80)
+                        throw new InvalidOperationException("图标主体或透明边界错误：" + icons[i].Title);
+                    dc.DrawImage(tile, new Rect(i * step, 0, step, step));
+                }
+            }
+            var result = new RenderTargetBitmap(step * icons.Length, step, 96, 96, PixelFormats.Pbgra32);
+            result.Render(row);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(result));
+            using (var stream = File.Create(path)) encoder.Save(stream);
+        }
+
         private static void WaitForIconRestore(MainWindow owner, MiniWindow icon)
         {
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -749,6 +793,8 @@ namespace WBToolbox.Native.Tests
             if (!window.IsVisible || !original.IsVisible)
                 throw new InvalidOperationException("独立窗口缩小后主窗口也被隐藏");
             var mainIcon = MinimizeToIcon(window, icons, null, outputDirectory);
+            CaptureIconRow(new[] { mainIcon, currencyIcon, translateIcon, priceIcon, calcIcon, imageIcon },
+                Path.Combine(outputDirectory, "09-mini-set.png"));
             var store = GetPrivateField<SettingsStore>(window, "settingsStore", flags);
             AppSettings saved = store.Load();
             if (saved.ModuleMiniPositions == null || saved.ModuleMiniPositions.Count != keysToOpen.Length ||
@@ -769,7 +815,11 @@ namespace WBToolbox.Native.Tests
             if (modules["calculator"] != calculator || calculator.WindowState != WindowState.Normal ||
                 !result.IsVisible || result.Text != "7" || !translateIcon.IsVisible)
                 throw new InvalidOperationException("再次独立打开没有恢复已有计算器及其输入");
-            translateIcon.Restore();
+            var restoreButton = FindRestoreButton(translateIcon);
+            if (restoreButton == null || !restoreButton.IsEnabled ||
+                !System.Windows.Automation.AutomationProperties.GetName(restoreButton).Contains("翻译"))
+                throw new InvalidOperationException("翻译图标缺少可操作的恢复按钮");
+            restoreButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitForIconRestore(translation, translateIcon);
             if (!source.IsVisible || source.Text != "独立窗口草稿")
                 throw new InvalidOperationException("恢复翻译图标后原文丢失");
@@ -925,6 +975,11 @@ namespace WBToolbox.Native.Tests
             double translateX = (double)typeof(MainWindow).GetField("transitionCollapsedTranslateX", fields).GetValue(window);
             double translateY = (double)typeof(MainWindow).GetField("transitionCollapsedTranslateY", fields).GetValue(window);
             Rect overlayBounds = (Rect)typeof(MainWindow).GetField("transitionOverlayBounds", fields).GetValue(window);
+            double scaleX = (double)typeof(MainWindow).GetField("transitionCollapsedScaleX", fields).GetValue(window);
+            double scaleY = (double)typeof(MainWindow).GetField("transitionCollapsedScaleY", fields).GetValue(window);
+            if (Math.Abs(mainBounds.Width * scaleX - MiniIcon.Size) > 0.1 ||
+                Math.Abs(mainBounds.Height * scaleY - MiniIcon.Size) > 0.1)
+                throw new InvalidOperationException("缩放动画终点与图标尺寸不一致");
             double destinationCenterX = mainBounds.Left + (mainBounds.Width / 2) + translateX;
             double destinationCenterY = mainBounds.Top + (mainBounds.Height / 2) + translateY;
             double iconCenterX = miniWindow.Left + (MiniWindow.WindowSize / 2);
@@ -972,15 +1027,45 @@ namespace WBToolbox.Native.Tests
             ListBox categoryResults = GetPrivateField<ListBox>(window.Page<PricingPage>(), "pricingCategoryResults", fields);
             Popup categoryPopup = GetPrivateField<Popup>(window.Page<PricingPage>(), "pricingCategoryPopup", fields);
             TextBlock salePrice = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingSalePrice", fields);
+            TextBlock freight = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingFreightFormula", fields);
+            TextBlock logistics = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingLogistics", fields);
+            TextBlock profit = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingProfit", fields);
             TextBlock commission = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingCommission", fields);
             TextBlock formula = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingFormula", fields);
             TextBlock status = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingStatus", fields);
 
             decimal migratedCommission;
-            if (!decimal.TryParse(commissionRate.Text, out migratedCommission) || migratedCommission != 22m)
+            if (!decimal.TryParse(commissionRate.Text, out migratedCommission) || migratedCommission != 25m)
             {
-                throw new InvalidOperationException("旧设置没有迁移到默认 22% 平台佣金");
+                throw new InvalidOperationException("旧设置没有迁移到默认 25% 平台佣金");
             }
+            if (profitRate.Text != "30")
+                throw new InvalidOperationException("旧版默认利润率未更新为 30%");
+            weight.Text = "0.5";
+            purchase.Text = "30";
+            if (salePrice.Text != "¥ " + 214.03m.ToString("N2") ||
+                !formula.Text.Contains("¥" + 34.67m.ToString("N2")) ||
+                !formula.Text.Contains("¥" + 2.14m.ToString("N2")))
+                throw new InvalidOperationException("售价、增值税或杂费与定价表不符");
+            Wait(window.Dispatcher, 60);
+            Capture(window, Path.Combine(outputDirectory, "03-pricing-workbook.png"));
+            weight.Text = "0.2";
+            if (freight.Text != "运费 = 58 × 重量 + 2" || logistics.Text != "¥ " + 13.60m.ToString("N2") ||
+                salePrice.Text != "¥ " + 156.83m.ToString("N2") || commission.Text != "¥ " + 39.21m.ToString("N2") ||
+                profit.Text != "¥ " + 47.05m.ToString("N2") || !formula.Text.Contains("¥" + 25.41m.ToString("N2")) ||
+                !formula.Text.Contains("¥" + 1.57m.ToString("N2")))
+                throw new InvalidOperationException("0.2 kg 定价明细与表格不符");
+            Wait(window.Dispatcher, 60);
+            Capture(window, Path.Combine(outputDirectory, "03-pricing-02kg.png"));
+            weight.Text = "0.3";
+            if (salePrice.Text != "¥ " + 177.70m.ToString("N2") || freight.Text != "运费 = 58 × 重量 + 2")
+                throw new InvalidOperationException("0.3 kg 边界未按表格计算");
+            weight.Text = "0.3001";
+            if (salePrice.Text != "¥ " + 183.11m.ToString("N2") || freight.Text != "运费 = 43 × 重量 + 8")
+                throw new InvalidOperationException("超过 0.3 kg 后未切换运费公式");
+            weight.Clear();
+            if (salePrice.Text != "—" || freight.Text.Contains("×"))
+                throw new InvalidOperationException("清空重量后仍显示上次的运费公式");
 
             categorySearch.Focus();
             categorySearch.Text = "玻璃清洁剂";
@@ -1027,12 +1112,13 @@ namespace WBToolbox.Native.Tests
             weight.Text = "0.5";
             purchase.Text = "30";
             Wait(window.Dispatcher, 60);
-            if (salePrice.Text == "—" || commission.Text == "—" || !formula.Text.Contains("15%佣金"))
+            if (salePrice.Text != "¥ " + 157.41m.ToString("N2") ||
+                commission.Text != "¥ " + 23.61m.ToString("N2") || !formula.Text.Contains("增值税"))
             {
                 throw new InvalidOperationException("自定义平台佣金没有参与定价计算");
             }
 
-            commissionRate.Text = "70";
+            commissionRate.Text = "52.8";
             profitRate.Text = "30";
             Wait(window.Dispatcher, 30);
             if (salePrice.Text != "—" || !status.Text.Contains("小于 100%"))
@@ -1054,7 +1140,7 @@ namespace WBToolbox.Native.Tests
             }
             TextBlock formula = GetPrivateField<TextBlock>(window.Page<PricingPage>(), "pricingFormula", flags);
             if (formula.FontSize < 13 || formula.LineHeight < 19 || formula.Text.Split('\n').Length < 3 ||
-                !formula.Text.EndsWith(53.5m.ToString("G29") + "%"))
+                !formula.Text.EndsWith(37.8m.ToString("G29") + "%"))
                 throw new InvalidOperationException("计算说明未分行显示");
         }
 

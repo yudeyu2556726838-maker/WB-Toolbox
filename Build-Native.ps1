@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $root = $PSScriptRoot
 $outputDirectory = Join-Path $root 'dist'
-$outputFile = Join-Path $outputDirectory 'WB-Toolbox-v4.0.0-alpha.55.exe'
+$outputFile = Join-Path $outputDirectory 'WB-Toolbox-v4.0.0-alpha.58.exe'
 $icon = Join-Path $root 'Assets\WBToolbox.ico'
 
 if (-not (Test-Path -LiteralPath $compiler)) {

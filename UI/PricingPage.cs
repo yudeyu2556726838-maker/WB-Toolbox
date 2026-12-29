@@ -44,7 +44,7 @@ namespace WBToolbox.Native.UI
         private TextBox pricingCommissionRate;
         private TextBox pricingProfitRate;
         private TextBlock pricingSalePrice;
-        private TextBlock pricingSegment;
+        private TextBlock pricingFreightFormula;
         private TextBlock pricingLogistics;
         private TextBlock pricingCommission;
         private TextBlock pricingProfit;
@@ -86,11 +86,10 @@ namespace WBToolbox.Native.UI
             TextBlock routeName = UiFactory.Text("DPX 东莞", 16, FontWeights.Bold);
             routeName.VerticalAlignment = VerticalAlignment.Center;
             routeGrid.Children.Add(routeName);
-            TextBlock autoSegment = UiFactory.MutedText("0.3 kg 自动分段", 13);
-            autoSegment.HorizontalAlignment = HorizontalAlignment.Right;
-            autoSegment.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(autoSegment, 1);
-            routeGrid.Children.Add(autoSegment);
+            pricingFreightFormula = UiFactory.MutedText(string.Empty, 13);
+            pricingFreightFormula.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(pricingFreightFormula, 1);
+            routeGrid.Children.Add(pricingFreightFormula);
 
             Border rateControl = BuildPricingRateControl();
             rateControl.Margin = new Thickness(0, 5, 0, 0);
@@ -131,18 +130,11 @@ namespace WBToolbox.Native.UI
             Grid resultGrid = new Grid();
             resultGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             resultGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            resultGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            resultGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             resultGrid.Children.Add(UiFactory.Text("人民币售价", 14, FontWeights.Medium));
-            Border resultSegmentPill = UiFactory.Pill("等待输入");
-            pricingSegment = resultSegmentPill.Child as TextBlock;
-            Grid.SetColumn(resultSegmentPill, 1);
-            resultGrid.Children.Add(resultSegmentPill);
             pricingSalePrice = UiFactory.Text("—", 29, FontWeights.Bold);
             pricingSalePrice.TextTrimming = TextTrimming.CharacterEllipsis;
             pricingSalePrice.SetResourceReference(TextBlock.ForegroundProperty, UiFactory.AccentBrush);
             Grid.SetRow(pricingSalePrice, 1);
-            Grid.SetColumnSpan(pricingSalePrice, 2);
             resultGrid.Children.Add(pricingSalePrice);
             resultCard.Child = resultGrid;
             resultGrid.VerticalAlignment = VerticalAlignment.Center;
@@ -594,7 +586,7 @@ namespace WBToolbox.Native.UI
             decimal profitRate = profitPercent / 100m;
             if (!PricingEngine.IsRatePlanValid(commissionRate, profitRate))
             {
-                ClearPricing("平台佣金、利润与 1.5% 提现费率之和必须小于 100%");
+                ClearPricing(PricingEngine.InvalidPlanMessage);
                 return;
             }
             if (saveRates)
@@ -614,18 +606,17 @@ namespace WBToolbox.Native.UI
             try
             {
                 PricingResult result = PricingEngine.Calculate(weight, purchase, commissionRate, profitRate);
+                pricingFreightFormula.Text = "运费 = " + result.FreightPerKg + " × 重量 + " + result.BaseFreight;
                 pricingSalePrice.Text = "¥ " + result.SalePrice.ToString("N2", CultureInfo.CurrentCulture);
-                pricingSegment.Text = result.Segment;
                 pricingLogistics.Text = "¥ " + result.LogisticsFee.ToString("N2", CultureInfo.CurrentCulture);
                 pricingCommission.Text = "¥ " + result.CommissionFee.ToString("N2", CultureInfo.CurrentCulture);
                 pricingProfit.Text = "¥ " + result.ProfitAmount.ToString("N2", CultureInfo.CurrentCulture);
-                decimal withdrawalPercent = PricingEngine.WithdrawalRate * 100m;
-                decimal remaining = 100m - commissionPercent - profitPercent - withdrawalPercent;
-                pricingFormula.Text = "运费 = " + result.FreightFormula + "\n" +
-                    commissionPercent.ToString("G29", CultureInfo.CurrentCulture) + "%佣金  ·  " +
-                    profitPercent.ToString("G29", CultureInfo.CurrentCulture) + "%利润  ·  " +
-                    withdrawalPercent.ToString("G29", CultureInfo.CurrentCulture) + "%提现\n" +
-                    "售价 =（采购价 + 运费）÷ " + remaining.ToString("G29", CultureInfo.CurrentCulture) + "%";
+                pricingFormula.Text = string.Format(CultureInfo.CurrentCulture,
+                    "杂费 {0:G29}%　¥{1:N2}\n" +
+                    "增值税 {2:G29}%　¥{3:N2}\n" +
+                    "售价 =（采购价 + 运费）÷ {4:G29}%",
+                    PricingEngine.MiscRate * 100m, result.MiscFee,
+                    PricingEngine.EffectiveVatRate * 100m, result.VatAmount, result.CostShare * 100m);
                 pricingStatus.Text = string.Empty;
                 pricingStatus.Visibility = Visibility.Collapsed;
                 if (currencyMatrix == null)
@@ -646,8 +637,8 @@ namespace WBToolbox.Native.UI
 
         private void ClearPricing(string status)
         {
+            pricingFreightFormula.Text = "按重量自动计算运费";
             pricingSalePrice.Text = "—";
-            pricingSegment.Text = "等待输入";
             pricingLogistics.Text = "—";
             pricingCommission.Text = "—";
             pricingProfit.Text = "—";

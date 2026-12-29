@@ -135,9 +135,8 @@ namespace WBToolbox.Native.UI
                 transitionSnapshotClip.Rect = new Rect(0, 0, mainBounds.Width, mainBounds.Height);
                 transitionSnapshotClip.RadiusX = 28;
                 transitionSnapshotClip.RadiusY = 28;
-                double collapsedVisualSize = MiniWindow.WindowSize - 8;
-                transitionCollapsedScaleX = Math.Max(0.08, Math.Min(1, collapsedVisualSize / mainBounds.Width));
-                transitionCollapsedScaleY = Math.Max(0.08, Math.Min(1, collapsedVisualSize / mainBounds.Height));
+                transitionCollapsedScaleX = Math.Min(1, MiniIcon.Size / mainBounds.Width);
+                transitionCollapsedScaleY = Math.Min(1, MiniIcon.Size / mainBounds.Height);
                 transitionCollapsedTranslateX = (miniBounds.Left + (miniBounds.Width / 2)) -
                     (mainBounds.Left + (mainBounds.Width / 2));
                 transitionCollapsedTranslateY = (miniBounds.Top + (miniBounds.Height / 2)) -
@@ -257,8 +256,8 @@ namespace WBToolbox.Native.UI
             DoubleAnimation scaleX = new DoubleAnimation(transitionSnapshotScale.ScaleX, transitionCollapsedScaleX, duration);
             DoubleAnimation scaleY = new DoubleAnimation(transitionSnapshotScale.ScaleY, transitionCollapsedScaleY, duration);
             scaleX.EasingFunction = scaleY.EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseInOut };
-            DoubleAnimation cornerX = new DoubleAnimation(28, transitionSnapshotClip.Rect.Width / 2, duration);
-            DoubleAnimation cornerY = new DoubleAnimation(28, transitionSnapshotClip.Rect.Height / 2, duration);
+            DoubleAnimation cornerX = new DoubleAnimation(28, transitionSnapshotClip.Rect.Width * MiniIcon.CornerRatio, duration);
+            DoubleAnimation cornerY = new DoubleAnimation(28, transitionSnapshotClip.Rect.Height * MiniIcon.CornerRatio, duration);
             cornerX.EasingFunction = cornerY.EasingFunction = scaleX.EasingFunction;
             DoubleAnimation translateX = new DoubleAnimation(transitionSnapshotTranslate.X, transitionCollapsedTranslateX, duration);
             DoubleAnimation translateY = new DoubleAnimation(transitionSnapshotTranslate.Y, transitionCollapsedTranslateY, duration);
@@ -351,8 +350,8 @@ namespace WBToolbox.Native.UI
             transitionSnapshotScale.ScaleY = transitionCollapsedScaleY;
             transitionSnapshotTranslate.X = transitionCollapsedTranslateX;
             transitionSnapshotTranslate.Y = transitionCollapsedTranslateY;
-            transitionSnapshotClip.RadiusX = transitionSnapshotClip.Rect.Width / 2;
-            transitionSnapshotClip.RadiusY = transitionSnapshotClip.Rect.Height / 2;
+            transitionSnapshotClip.RadiusX = transitionSnapshotClip.Rect.Width * MiniIcon.CornerRatio;
+            transitionSnapshotClip.RadiusY = transitionSnapshotClip.Rect.Height * MiniIcon.CornerRatio;
             transitionSnapshotBlur.Radius = 8;
             transitionSnapshot.Visibility = Visibility.Visible;
             return true;

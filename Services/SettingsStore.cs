@@ -15,7 +15,7 @@ namespace WBToolbox.Native.Services
 
     internal sealed class AppSettings
     {
-        internal const int CurrentVersion = 7;
+        internal const int CurrentVersion = 8;
         internal const string BackgroundPlain = "plain";
         internal const string BackgroundBuiltInSkin = "skin-sky-girl";
         internal const string BackgroundCustomImage = "custom-image";
@@ -125,6 +125,13 @@ namespace WBToolbox.Native.Services
                         : (settings.CustomBackgroundIsVideo
                             ? AppSettings.BackgroundCustomVideo
                             : AppSettings.BackgroundCustomImage);
+                }
+                // Only migrate the old default pair. Keep category and manual overrides together.
+                if (settings.SettingsVersion < 8 && string.IsNullOrEmpty(settings.PricingCategoryKey) &&
+                    settings.PricingCommissionRate == 0.22m && settings.PricingProfitRate == 0.25m)
+                {
+                    settings.PricingCommissionRate = PricingEngine.DefaultCommissionRate;
+                    settings.PricingProfitRate = PricingEngine.DefaultProfitRate;
                 }
                 settings.SettingsVersion = AppSettings.CurrentVersion;
                 if (settings.AdjustmentRate < 0 || settings.AdjustmentRate > 1)

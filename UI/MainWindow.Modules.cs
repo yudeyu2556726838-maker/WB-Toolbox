@@ -28,18 +28,19 @@ namespace WBToolbox.Native.UI
         internal sealed class ModuleInfo
         {
             internal readonly string Key, Caption, Glyph, Subtitle, Footer;
-            internal readonly Color Accent;
+            internal readonly Color Accent, Tint;
             internal readonly double Height;
             internal readonly AppIcon Icon;
             internal readonly Func<MainWindow, ToolPage> Create;
 
-            internal ModuleInfo(string key, string caption, string glyph, Color accent,
+            internal ModuleInfo(string key, string caption, string glyph, Color accent, Color tint,
                 double height, AppIcon icon, string subtitle, string footer, Func<MainWindow, ToolPage> create)
             {
                 Key = key;
                 Caption = caption;
                 Glyph = glyph;
                 Accent = accent;
+                Tint = tint;
                 Height = height;
                 Icon = icon;
                 Subtitle = subtitle;
@@ -51,15 +52,15 @@ namespace WBToolbox.Native.UI
         // Menu order also defines the Ctrl+number shortcuts.
         private static readonly ModuleInfo[] Modules =
         {
-            new ModuleInfo("currency", "汇率换算", "汇", Color.FromRgb(42, 105, 185), 648, AppIcon.Exchange,
+            new ModuleInfo("currency", "汇率换算", "汇", Color.FromRgb(34, 91, 197), Color.FromRgb(189, 220, 253), 648, AppIcon.Exchange,
                 "CNY / RUB / USD / JPY", "仅供参考 · MOEX 行情 · CBR 备用", w => new CurrencyPage(w.Rates)),
-            new ModuleInfo("translation", "四语翻译", "译", Color.FromRgb(123, 85, 192), 610, AppIcon.Languages,
+            new ModuleInfo("translation", "四语翻译", "译", Color.FromRgb(114, 81, 191), Color.FromRgb(223, 209, 255), 610, AppIcon.Languages,
                 "ZH / RU / EN / JP", "中俄英日互译 · Ctrl + Enter 翻译", w => new TranslationPage()),
-            new ModuleInfo("pricing", "WB 定价", "价", Color.FromRgb(15, 132, 126), 708, AppIcon.PriceTag,
+            new ModuleInfo("pricing", "WB 定价", "价", Color.FromRgb(6, 121, 101), Color.FromRgb(180, 238, 220), 708, AppIcon.PriceTag,
                 "WILDBERRIES / DPX", "DPX 东莞自发货定价参考", w => new PricingPage()),
-            new ModuleInfo("calculator", "计算器", "算", Color.FromRgb(78, 102, 134), 540, AppIcon.Calculator,
+            new ModuleInfo("calculator", "计算器", "算", Color.FromRgb(178, 87, 28), Color.FromRgb(255, 219, 177), 540, AppIcon.Calculator,
                 "CALCULATOR", "Enter 计算 · Esc 清空 · Ctrl+C 复制结果", w => new CalculatorPage()),
-            new ModuleInfo("images", "图片编辑", "图", Color.FromRgb(172, 76, 109), 674, AppIcon.Picture,
+            new ModuleInfo("images", "图片编辑", "图", Color.FromRgb(176, 56, 96), Color.FromRgb(255, 208, 220), 674, AppIcon.Picture,
                 "IMAGE EDITOR", "本地处理 · 批量应用相同设置 · 保留原图", w => new ImagePage())
         };
 

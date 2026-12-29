@@ -4,7 +4,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <RootNamespace>WBToolbox.Native</RootNamespace>
-    <AssemblyName>WB-Toolbox-v4.0.0-alpha.55</AssemblyName>
+    <AssemblyName>WB-Toolbox-v4.0.0-alpha.58</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
@@ -34,9 +34,6 @@
     <EmbeddedResource Include="Assets\icon128.png">
       <LogicalName>WBToolbox.Native.Assets.icon128.png</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Assets\icon-mini.png">
-      <LogicalName>WBToolbox.Native.Assets.icon-mini.png</LogicalName>
-    </EmbeddedResource>
     <EmbeddedResource Include="Assets\category-commissions.tsv">
       <LogicalName>WBToolbox.Native.Assets.category-commissions.tsv</LogicalName>
     </EmbeddedResource>
@@ -64,6 +61,7 @@
     <Compile Include="UI\VideoCropWindow.cs" />
     <Compile Include="UI\Motion.cs" />
     <Compile Include="UI\UiFactory.cs" />
+    <Compile Include="UI\MiniIcon.cs" />
     <Compile Include="UI\MiniWindow.cs" />
     <Compile Include="UI\ToolPage.cs" />
     <Compile Include="UI\RateFeed.cs" />

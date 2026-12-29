@@ -14,7 +14,7 @@ namespace WBToolbox.Native.Tests
             TestCurrencyConversion();
             TestCurrencyPairValidation();
             TestRubAdjustment();
-            TestLightParcelBoundary();
+            TestWorkbookFreight();
             TestPricingFormula();
             TestCustomCommissionRate();
             TestInvalidProfitRate();
@@ -58,37 +58,58 @@ namespace WBToolbox.Native.Tests
             Console.WriteLine("PASS: currency pair validation");
         }
 
-        private static void TestLightParcelBoundary()
+        private static void TestWorkbookFreight()
         {
-            PricingResult light = PricingEngine.Calculate(0.3m, 0m, 0.22m, 0.25m);
-            PricingResult heavy = PricingEngine.Calculate(0.3001m, 0m, 0.22m, 0.25m);
-            AssertClose(light.LogisticsFee, 19.4m, "light logistics");
-            AssertClose(heavy.LogisticsFee, 20.9043m, "heavy logistics");
-            AssertClose(PricingEngine.Calculate(0.1m, 0m, 0.22m, 0.25m).LogisticsFee, 7.8m, "0.1 kg freight");
-            AssertClose(PricingEngine.Calculate(1.2m, 0m, 0.22m, 0.25m).LogisticsFee, 59.6m, "1.2 kg freight");
-            AssertClose(PricingEngine.Calculate(1.8m, 0m, 0.22m, 0.25m).LogisticsFee, 85.4m, "1.8 kg freight");
+            // Sheet1!C3 and J3 with only A3 changed; keep full precision through the cutoff.
+            AssertWorkbookPrice(0m, 2m, 115.107913669065m);
+            AssertWorkbookPrice(0.1m, 7.8m, 135.971223021583m);
+            AssertWorkbookPrice(0.2m, 13.6m, 156.834532374101m);
+            AssertWorkbookPrice(0.29m, 18.82m, 175.611510791367m);
+            AssertWorkbookPrice(0.2999m, 19.3942m, 177.676978417266m);
+            AssertWorkbookPrice(0.30m, 19.4m, 177.697841726619m);
+            AssertWorkbookPrice(0.3001m, 20.9043m, 183.108992805755m);
+            AssertWorkbookPrice(0.31m, 21.33m, 184.640287769784m);
+            AssertWorkbookPrice(1.2m, 59.6m, 322.302158273381m);
+            AssertWorkbookPrice(1.8m, 85.4m, 415.107913669065m);
+        }
+
+        private static void AssertWorkbookPrice(decimal weight, decimal freight, decimal price)
+        {
+            PricingResult result = PricingEngine.Calculate(weight, 30m, 0.25m, 0.30m);
+            AssertClose(result.LogisticsFee, freight, weight + " kg freight");
+            AssertClose(result.SalePrice, price, weight + " kg sale price");
         }
 
         private static void TestPricingFormula()
         {
-            PricingResult result = PricingEngine.Calculate(0.5m, 30m, 0.22m, 0.30m);
+            // Reference values from the supplied workbook, Sheet1!A3:J3.
+            PricingResult result = PricingEngine.Calculate(0.5m, 30m,
+                PricingEngine.DefaultCommissionRate, PricingEngine.DefaultProfitRate);
             AssertClose(result.LogisticsFee, 29.5m, "pricing logistics");
-            AssertClose(result.SalePrice, 59.5m / 0.465m, "pricing sale price");
-            AssertClose(result.ProfitAmount, 0.30m * 59.5m / 0.465m, "pricing profit");
+            AssertClose(result.SalePrice, 214.028776978417m, "pricing sale price");
+            AssertClose(result.CommissionFee, 53.5071942446043m, "pricing commission");
+            AssertClose(result.VatAmount, 34.6726618705036m, "pricing VAT");
+            AssertClose(result.MiscFee, 2.14028776978417m, "pricing misc fee");
+            AssertClose(result.CostShare, 0.278m, "pricing cost share");
+            AssertClose(result.PurchasePrice + result.LogisticsFee + result.CommissionFee +
+                result.VatAmount + result.MiscFee + result.ProfitAmount, result.SalePrice, "pricing reconciliation");
+            AssertClose(result.ProfitAmount, 64.2086330935252m, "pricing profit");
         }
 
         private static void TestCustomCommissionRate()
         {
             PricingResult result = PricingEngine.Calculate(0.5m, 30m, 0.15m, 0.30m);
-            AssertClose(result.SalePrice, 59.5m / 0.535m, "custom commission sale price");
-            AssertClose(result.CommissionFee, 0.15m * 59.5m / 0.535m, "custom commission fee");
+            AssertClose(result.SalePrice, 59.5m / 0.378m, "custom commission sale price");
+            AssertClose(result.CommissionFee, 0.15m * 59.5m / 0.378m, "custom commission fee");
         }
 
         private static void TestInvalidProfitRate()
         {
+            if (!PricingEngine.IsRatePlanValid(0.5279m, 0.30m) || PricingEngine.IsRatePlanValid(0.5281m, 0.30m))
+                Fail("fee and VAT limits");
             try
             {
-                PricingEngine.Calculate(0.5m, 30m, 0.70m, 0.30m);
+                PricingEngine.Calculate(0.5m, 30m, 0.528m, 0.30m);
                 Fail("invalid profit rate was accepted");
             }
             catch (ArgumentOutOfRangeException)

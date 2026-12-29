@@ -12,7 +12,8 @@ namespace WBToolbox.Native.UI
 {
     internal sealed class MiniWindow : Window
     {
-        internal const double WindowSize = 88;
+        private const double Inset = 6;
+        internal const double WindowSize = MiniIcon.Size + Inset * 2;
         internal event Action DragFinished;
 
         private readonly Action restoreAction;
@@ -46,26 +47,18 @@ namespace WBToolbox.Native.UI
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
 
-            Grid transitionLayer = new Grid();
-            this.transitionLayer = transitionLayer;
-            Border surface = new Border();
-            surface.Margin = new Thickness(4);
-            surface.CornerRadius = new CornerRadius(23);
-            surface.BorderThickness = new Thickness(1);
-            surface.Padding = new Thickness(5);
-            surface.ClipToBounds = true;
-            surface.SetResourceReference(Border.BackgroundProperty, UiFactory.SurfaceRaisedBrush);
-            surface.SetResourceReference(Border.BorderBrushProperty, UiFactory.BorderBrush);
-            surface.Effect = new DropShadowEffect
+            var layout = new Grid { Width = MiniIcon.Size, Height = MiniIcon.Size };
+            var shadow = new System.Windows.Shapes.Path
             {
-                BlurRadius = 11,
-                ShadowDepth = 2,
-                Opacity = 0.34,
-                Color = Color.FromRgb(18, 42, 85)
+                Data = MiniIcon.Outline, Fill = Brushes.Black, IsHitTestVisible = false,
+                Effect = new DropShadowEffect
+                {
+                    BlurRadius = 5, ShadowDepth = 1.5, Direction = 270,
+                    Opacity = 0.18, Color = Color.FromRgb(16, 46, 84)
+                }
             };
-            surface.IsHitTestVisible = false;
+            layout.Children.Add(shadow);
 
-            Grid layout = new Grid();
             Button restore = new Button();
             restore.Padding = new Thickness(0);
             restore.Background = Brushes.Transparent;
@@ -76,34 +69,16 @@ namespace WBToolbox.Native.UI
             AutomationProperties.SetHelpText(restore, "按住鼠标拖动位置，单击恢复" + caption);
             restore.FocusVisualStyle = null;
             restore.Template = CreateTransparentButtonTemplate();
-            if (module == null)
-            {
-                icon = new Image();
-                icon.Source = EmbeddedAssets.Load("WBToolbox.Native.Assets.icon-mini.png");
-                icon.Stretch = Stretch.UniformToFill;
-                RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
-                restore.Content = icon;
-            }
-            else
-            {
-                restore.Content = CreateModuleBadge(module);
-            }
+            var face = new Grid { Width = MiniIcon.Size, Height = MiniIcon.Size };
+            icon = MiniIcon.Artwork(module);
+            face.Children.Add(icon);
+            if (module != null) face.Children.Add(MiniIcon.Badge(module.Glyph));
+            restore.Content = face;
             restore.Click += delegate { Restore(); };
             layout.Children.Add(restore);
-            UiFactory.ClipToRoundedRectangle(layout, module == null ? 18 : 20);
-
-            if (module == null) AddShine(layout);
-
-            transitionLayer.Children.Add(surface);
-            Border contentSurface = new Border();
-            contentSurface.Margin = new Thickness(4);
-            contentSurface.CornerRadius = new CornerRadius(23);
-            contentSurface.BorderThickness = new Thickness(1);
-            contentSurface.BorderBrush = Brushes.Transparent;
-            contentSurface.Padding = new Thickness(module == null ? 5 : 2);
-            contentSurface.ClipToBounds = true;
-            contentSurface.Child = layout;
-            transitionLayer.Children.Add(contentSurface);
+            if (module == null) AddShine(face);
+            transitionLayer = layout;
+            layout.Margin = new Thickness(Inset);
             Content = transitionLayer;
             PreviewMouseLeftButtonDown += HandlePointerDown;
             PreviewMouseMove += HandlePointerMove;
@@ -117,32 +92,9 @@ namespace WBToolbox.Native.UI
             Loaded += delegate { restore.Focus(); };
         }
 
-        private static Border CreateModuleBadge(MainWindow.ModuleInfo module)
-        {
-            TextBlock glyph = new TextBlock
-            {
-                Text = module.Glyph,
-                FontFamily = new FontFamily("Microsoft YaHei UI, Microsoft YaHei"),
-                FontWeight = FontWeights.Bold,
-                FontSize = 38,
-                Foreground = Brushes.White,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            TextOptions.SetTextFormattingMode(glyph, TextFormattingMode.Display);
-            TextOptions.SetTextHintingMode(glyph, TextHintingMode.Fixed);
-            return new Border
-            {
-                Background = new LinearGradientBrush(module.Accent, Color.FromRgb(17, 32, 58), 65),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(20),
-                Child = glyph
-            };
-        }
-
         private static void AddShine(Grid layout)
         {
+            layout.Clip = MiniIcon.Outline;
             Border shine = new Border();
             shine.Width = 24;
             shine.HorizontalAlignment = HorizontalAlignment.Left;
@@ -154,13 +106,12 @@ namespace WBToolbox.Native.UI
             shine.RenderTransform = shineTransforms;
             shine.Background = new LinearGradientBrush(
                 Color.FromArgb(0, 255, 255, 255),
-                Color.FromArgb(155, 255, 255, 255),
+                Color.FromArgb(75, 255, 255, 255),
                 0);
             layout.Children.Add(shine);
-            shine.Loaded += delegate
+            layout.MouseEnter += delegate
             {
-                DoubleAnimation sweep = new DoubleAnimation(-32, 108, TimeSpan.FromSeconds(3.2));
-                sweep.RepeatBehavior = RepeatBehavior.Forever;
+                DoubleAnimation sweep = new DoubleAnimation(-32, 108, TimeSpan.FromMilliseconds(480));
                 sweep.EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut };
                 Motion.LimitFrameRate(sweep);
                 shineTranslate.BeginAnimation(TranslateTransform.XProperty, sweep);
@@ -177,7 +128,7 @@ namespace WBToolbox.Native.UI
             restoreStarted = true;
             IsHitTestVisible = false;
             restoreAction();
-            if (icon != null) Motion.BlurImageOut(icon);
+            Motion.BlurImageOut(icon);
             Motion.FadeScaleOut(transitionLayer, 0.82, delegate { CloseImmediately(); });
         }
 

@@ -6,27 +6,38 @@ namespace WBToolbox.Native.Core
     {
         internal decimal Weight { get; set; }
         internal decimal PurchasePrice { get; set; }
+        internal decimal FreightPerKg { get; set; }
+        internal decimal BaseFreight { get; set; }
         internal decimal LogisticsFee { get; set; }
         internal decimal CommissionFee { get; set; }
         internal decimal ProfitAmount { get; set; }
         internal decimal SalePrice { get; set; }
         internal decimal CommissionRate { get; set; }
         internal decimal ProfitRate { get; set; }
-        internal string Segment { get; set; }
-        internal string FreightFormula { get; set; }
+        internal decimal VatAmount { get; set; }
+        internal decimal MiscFee { get; set; }
+        internal decimal CostShare { get; set; }
     }
 
     internal static class PricingEngine
     {
-        internal const decimal DefaultCommissionRate = 0.22m;
-        internal const decimal WithdrawalRate = 0.015m;
-        internal const decimal DefaultProfitRate = 0.25m;
+        internal const decimal DefaultCommissionRate = 0.25m;
+        internal const decimal DefaultProfitRate = 0.30m;
+        internal const decimal MiscRate = 0.01m;
+        // Sheet1!G3: VAT is charged on 90% of the sale price.
+        internal const decimal EffectiveVatRate = 0.18m * (1m - 0.10m);
+        internal const string InvalidPlanMessage = "佣金、利润、杂费与增值税占比之和必须小于 100%";
+
+        private static decimal CostShare(decimal commissionRate, decimal profitRate)
+        {
+            return 1m - commissionRate - profitRate - MiscRate - EffectiveVatRate;
+        }
 
         internal static bool IsRatePlanValid(decimal commissionRate, decimal profitRate)
         {
             return commissionRate >= 0 && commissionRate < 1 &&
                 profitRate >= 0 && profitRate < 1 &&
-                commissionRate + profitRate + WithdrawalRate < 1;
+                CostShare(commissionRate, profitRate) > 0m;
         }
 
         internal static PricingResult Calculate(
@@ -53,30 +64,32 @@ namespace WBToolbox.Native.Core
             }
             if (!IsRatePlanValid(commissionRate, profitRate))
             {
-                throw new ArgumentOutOfRangeException(
-                    "profitRate",
-                    "平台佣金率、利润率与 1.5% 提现费率之和必须小于 100%");
+                throw new ArgumentOutOfRangeException("profitRate", InvalidPlanMessage);
             }
 
+            // Sheet1!C3 uses the unrounded weight and includes exactly 0.3 kg in the first rate.
             bool lightParcel = weight <= 0.3m;
-            decimal logisticsFee = lightParcel
-                ? 58m * weight + 2m
-                : 43m * weight + 8m;
-            decimal denominator = 1m - commissionRate - profitRate - WithdrawalRate;
+            decimal freightPerKg = lightParcel ? 58m : 43m;
+            decimal baseFreight = lightParcel ? 2m : 8m;
+            decimal logisticsFee = freightPerKg * weight + baseFreight;
+            decimal denominator = CostShare(commissionRate, profitRate);
             decimal salePrice = (purchasePrice + logisticsFee) / denominator;
 
             return new PricingResult
             {
                 Weight = weight,
                 PurchasePrice = purchasePrice,
+                FreightPerKg = freightPerKg,
+                BaseFreight = baseFreight,
                 LogisticsFee = logisticsFee,
                 CommissionFee = commissionRate * salePrice,
                 ProfitAmount = profitRate * salePrice,
                 SalePrice = salePrice,
                 CommissionRate = commissionRate,
                 ProfitRate = profitRate,
-                Segment = lightParcel ? "≤ 0.3 kg" : "> 0.3 kg",
-                FreightFormula = lightParcel ? "58 × 重量 + 2" : "43 × 重量 + 8"
+                VatAmount = EffectiveVatRate * salePrice,
+                MiscFee = MiscRate * salePrice,
+                CostShare = denominator
             };
         }
     }
